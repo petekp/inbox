@@ -101,6 +101,8 @@ export type Project = {
 
 type ProjectsPage = {
   projects: Project[]
+  /** The row `Shown.pick` chose. */
+  pickedId: string | null
   /** Sessions no read has reached yet, which are in no project. */
   unreadSessions: number
   order: ShownOrder
@@ -257,6 +259,8 @@ type Shown = {
   isMoreShown?: (sessionKey: string) => boolean
   /** Whether the person comes to the page with this draw, which sorts it afresh. */
   isOpening?: boolean
+  /** Chooses the row to open, which shows past the limit. */
+  pick?: (projects: readonly Project[]) => string | null
 }
 
 /**
@@ -267,7 +271,7 @@ type Shown = {
 export function projectsPage(
   view: ScopedView,
   order: ShownOrder,
-  { alwaysShown = new Set(), isMoreShown = () => false, isOpening = false }: Shown = {},
+  { alwaysShown = new Set(), isMoreShown = () => false, isOpening = false, pick = () => null }: Shown = {},
 ): ProjectsPage {
   const { orderWith, inShownOrder } = keepsShownOrder(order, view, isOpening)
   const shownBefore = new Set(isOpening ? [] : order.map(p => p.id))
@@ -286,30 +290,31 @@ export function projectsPage(
   const isNameShared = (name: string) =>
     repoNames.filter(repo => repo !== null && projectNameOf(repo).toLowerCase() === name.toLowerCase()).length > 1
 
-  type Among = { hasSeveralGoals: boolean; hasSeveralSessions: boolean }
-  type Ranked = ProjectGoal & { rank: number; at: number; writtenAt: number }
-  const goalOf = (owner: Owner, { hasSeveralGoals, hasSeveralSessions }: Among): Ranked => {
+  type Split = Pick<ProjectGoal, 'rows' | 'more'>
+  type Ranked = ProjectGoal & { rank: number; at: number; writtenAt: number; split: (picked: string) => Split }
+  const goalOf = (owner: Owner, hasSeveralGoals: boolean): Ranked => {
     const { node, held } = owner
     const stepNames = new Map(node.steps.filter(s => s.state !== 'done').map(s => [s.id, s.name]))
     const name = sessionDisplayName(node.sessionName)
     const holding = new Map<string, ProjectRow[]>()
     const listed = goalRows(owner, agents, view).map((r): ProjectRow => {
       const steps = heldStepsOf(owner, r).filter(id => stepNames.has(id))
-      const isNamed = hasSeveralSessions && r.is === 'ask' && r.row.ask.kind === 'stop'
-      const parts = [isNamed ? sessionDisplayName(r.row.sessionName) : null]
       const held = steps.length > 0 ? PROJECTS_COPY.holdsUp(steps.map(id => stepNames.get(id) ?? '')) : null
-      const under = [...parts, held].filter(Boolean).join(' · ')
-      const row = { ...r, under: under || null, holds: steps }
+      const row = { ...r, under: held, holds: steps }
       if (isOpenRow(r)) steps.forEach(id => holding.set(id, [...(holding.get(id) ?? []), row]))
       return row
     })
     const sorted = inShownOrder(listed, r => r.id)
     const isLineOpen = isMoreShown(node.sessionKey)
-    const showsPastLimit = (r: ProjectRow) => !isLineOpen && (!isOpenRow(r) || alwaysShown.has(r.id))
-    const isShown = (r: ProjectRow, i: number) => {
-      const wasAbove = shownBefore.has(FORM.row(r))
-      const isUnderOpenLine = isLineOpen && shownBefore.has(r.id)
-      return wasAbove || (!isUnderOpenLine && (i < GOAL_ROWS_MAX || showsPastLimit(r)))
+    const split = (picked: string | null): Split => {
+      const isAsked = (r: ProjectRow) => alwaysShown.has(r.id) || r.id === picked
+      const isShown = (r: ProjectRow, i: number) => {
+        const wasAbove = shownBefore.has(FORM.row(r))
+        const isUnderOpenLine = isLineOpen && shownBefore.has(r.id)
+        const showsPastLimit = !isLineOpen && (!isOpenRow(r) || isAsked(r))
+        return wasAbove || (!isUnderOpenLine && (i < GOAL_ROWS_MAX || showsPastLimit))
+      }
+      return { rows: sorted.filter(isShown), more: sorted.filter((r, i) => !isShown(r, i)) }
     }
     const waiting = listed.filter(isOpenRow)
     const isWorking = held.some(n => n.isWorking)
@@ -335,8 +340,8 @@ export function projectsPage(
       sentence: isSaidAbove ? null : sentence,
       bar: barOf(node.steps.map(s => segmentOf(s, holding.get(s.id) ?? []))),
       left: [...stepNames].map(([id, stepName]) => ({ id, name: stepName })),
-      rows: sorted.filter(isShown),
-      more: sorted.filter((r, i) => !isShown(r, i)),
+      ...split(null),
+      split,
       underWay,
       isWorking,
       rank,
@@ -348,11 +353,8 @@ export function projectsPage(
 
   const projects = [...byProject].map(([id, owners]) => {
     const everyHeld = owners.flatMap(o => o.held)
-    const among = {
-      hasSeveralGoals: owners.length > 1,
-      hasSeveralSessions: everyHeld.length > 1,
-    }
-    const goals = owners.map(o => goalOf(o, among)).sort(byNeed)
+    const hasSeveralGoals = owners.length > 1
+    const goals = owners.map(o => goalOf(o, hasSeveralGoals)).sort(byNeed)
     const [first] = goals
     if (!first) throw new Error(`project ${id} has no session`)
     const repo = owners.map(o => repoOf(o.node)).find(r => r !== null) ?? null
@@ -363,11 +365,11 @@ export function projectsPage(
     const isQuiet = (g: Ranked) => {
       const wasOnShow = shownBefore.has(FORM.goal(g))
       const isStill = shownBefore.has(FORM.quiet(g)) || !g.isWorking
-      return isOpen && among.hasSeveralGoals && !hasRows(g) && !wasOnShow && isStill
+      return isOpen && hasSeveralGoals && !hasRows(g) && !wasOnShow && isStill
     }
     const latest = [...goals].sort((a, b) => Number(b.isWorking) - Number(a.isWorking) || b.writtenAt - a.writtenAt)[0]
     const does = owners.find(o => o.node.sessionKey === latest?.sessionKey)?.node
-    const unread = among.hasSeveralGoals ? unreadTextOf(null, everyHeld, unreadable) : first.unread
+    const unread = hasSeveralGoals ? unreadTextOf(null, everyHeld, unreadable) : first.unread
     const idle = unread === null ? PROJECTS_COPY.idle : null
     const text = does && sessionSentence(does)
 
@@ -387,13 +389,17 @@ export function projectsPage(
       first,
     }
   })
-  const shown = inShownOrder(
+  const sorted = inShownOrder(
     projects.sort((a, b) => byNeed(a.first, b.first) || a.name.localeCompare(b.name)),
     p => p.id,
   )
+  const pickedId = pick(sorted)
+  const withPicked = (goals: Ranked[]) => goals.map(g => (pickedId === null ? g : { ...g, ...g.split(pickedId) }))
+  const shown = sorted.map(p => ({ ...p, goals: withPicked(p.goals) }))
 
   return {
     projects: shown,
+    pickedId,
     unreadSessions: view.unreadSessions,
     order: orderWith(
       shown.flatMap(p => [

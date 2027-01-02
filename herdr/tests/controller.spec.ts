@@ -12,7 +12,7 @@ import type { Block } from '../src/blocks'
 import { HERDR_LOOK, applyEvents, lookUiOf } from '../src/controller'
 import { tabBlocks } from '../src/draw'
 import { rowWaits } from '../src/tab-rows'
-import { paintPage, paintUntil, paintUpdate } from './agents'
+import { paintPage, paintUntil, paintUpdate, waitForLock } from './agents'
 import { AGENT, NOW, demoEnvelopeText, demoScreen, withDismissedAsk } from './fixtures'
 import {
   allOf,
@@ -140,6 +140,7 @@ test('a separate click presses a button on a row a click just opened, and the se
   const explain = () => buttonOf(panel, 'd13', 'Explain')
   panel.click(explain(), {}, 2)
   expect(panel.panel.page.queue.outs).toEqual([])
+  waitForLock(panel, later)
   panel.click(explain())
   expect(panel.panel.page.queue.outs.map(o => o.rowId)).toEqual(['d13'])
 })
@@ -205,7 +206,7 @@ test('a read, a tick or a pointer over the list leaves the keys where the person
 test('a reply folds its row at the press, and Cancel opens the row with the words in its field', async () => {
   const panel = await opened()
   panel.click(nodeOf(panel, 'row d13'))
-  later(PRESS_GUARD_MS + 1)
+  waitForLock(panel, later)
   panel.click(buttonOf(panel, 'd13', 'Reply'))
   typeIn(found(panel.panel.input, 'the reply field').state, 'Use the cache')
   panel.click(buttonOf(panel, 'd13', 'Send'))

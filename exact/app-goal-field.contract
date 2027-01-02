@@ -47,7 +47,7 @@ members App
     if refusedGoal.id != "" and isNewGoalShown
       let nextDrafts = drafts.map(d => d.id == refusedGoalDraft ? Draft(d, key=inbox.statusGoalKey) : d)
       drafts = nextDrafts
-      send stored = saveDrafts(nextDrafts)
+      send stored = saveDrafts(nextDrafts, time.epochAtZero + performanceNow())
     refusedGoalDraft = ""
   action goalSendFailed
     refusedGoalDraft = savesGoal ? submittedDraft : ""
@@ -82,9 +82,9 @@ members App
     queuedReply = ""
     drafts = nextDrafts
     if keepsDraft
-      send stored = saveDrafts(nextDrafts)
+      send stored = saveDrafts(nextDrafts, time.epochAtZero + performanceNow())
     else
-      send stored = discardDraft(replyId, nextDrafts)
+      send stored = discardDraft(replyId, nextDrafts, time.epochAtZero + performanceNow())
     replyId = ""
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
     navigationRevision = navigationRevision + 1

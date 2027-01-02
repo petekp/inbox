@@ -180,7 +180,7 @@ members App
         let text = [kept.text, r.text].filter(t => t.trim() != "").join("\n")
         let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(revision=kept.revision + 1, id=id, row=r.id, session=r.session, title=r.title, key="", version="", start="", text=text)])
         drafts = nextDrafts
-        send stored = saveDrafts(nextDrafts)
+        send stored = saveDrafts(nextDrafts, time.epochAtZero + performanceNow())
         movePointsBy(PointsMove(type="reply-kept", session=r.session, id=r.id, name="", text="", isOn=false, pressId=0))
       case none
         pointsAsked = pointsAsked

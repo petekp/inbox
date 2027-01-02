@@ -93,7 +93,7 @@ function drawnParts(c: RowCase): { gaps: number[]; lefts: number[] } {
   const rest = nodes.find(n => panel !== undefined && n.kids.includes(panel))
   const parts = [
     nodes.find(n => n.id === `title ${row.id}`)!,
-    ...(rest ? flow(rest).flatMap(n => (n === panel ? flow(n) : [n])) : []),
+    ...(rest ? flow(rest).flatMap(n => (n === panel ? flow(n).flatMap(part => flow(part)) : [n])) : []),
   ]
   const top = (n: Painted) => placed.get(n)!.top + (n.style.pt ?? 0)
   const bottom = (n: Painted) => placed.get(n)!.top + placed.get(n)!.height - (n.style.pb ?? 0)

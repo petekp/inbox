@@ -360,7 +360,7 @@ describe('projects-page', () => {
     expect(goalIn(projectIn(projects, 'harbor'), 'Lead').rows.map(r => r.under)).toEqual(['Holds up: Search'])
   })
 
-  test('names the session of each stopped turn when its project has several', () => {
+  test('leaves why a session stopped to its row, and says under it only what it holds up', () => {
     const stopped = { repo: HARBOR, asks: [ask('stopped', 10, 'stop')] }
     const { projects } = pageOf([
       session('Lead', null, { repo: HARBOR }),
@@ -370,7 +370,7 @@ describe('projects-page', () => {
     ])
     const underOf = (project: string, goal: string) => goalIn(projectIn(projects, project), goal).rows.map(r => r.under)
 
-    expect(underOf('harbor', 'Lead').sort()).toEqual(['Deposits', 'Reminders'])
+    expect(underOf('harbor', 'Lead').sort()).toEqual([null, null])
     expect(underOf('atlas', 'Scratch')).toEqual([null])
   })
 

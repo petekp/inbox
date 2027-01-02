@@ -63,7 +63,7 @@ function listOf() {
     })
     const view = { place: 'all', y, height: SCREEN, start: 0, end: 0, aim, wrapsAt } as const
     const rest = tracks ?? moveRows(blocks, NO_TRACKS, NOW, true).tracks
-    const parts = near.partsOf(items, view, rest, now, isFirst)
+    const parts = near.partsOf(items, { ...view, restsAt: null }, rest, now, isFirst)
     const ids = parts.flatMap(p => (p.is === 'block' ? [blocks[p.index]?.id ?? ''] : []))
     drawnBefore = new Set([...drawnBefore, ...ids])
     const keys = ids.map(id => `${id} ${wrapsAt}`)

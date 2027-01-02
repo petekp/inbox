@@ -1,20 +1,24 @@
-import { listEdges, type ListEdges } from '../../core/view/scroll-fades'
+import type { ListEdges } from '../../core/view/scroll-fades'
 import type { ShownTab } from '../../core/view/tabs'
 import { div } from 'gpui-kit'
 import type { Context, Element, Entity } from 'gpui-kit'
 import { ScrollHandle, Scrollbar, v_flex } from 'gpui-base'
+import { isNear, type Arrival } from './arrival'
+import { Arrivals } from './arrivals'
 import { NEXT_FRAME_MS } from './block-glide'
-import type { Block } from './blocks'
+import type { Block, Button } from './blocks'
 import { LIST_PLACES, SessionPlaces, type ListPlace, type PageList } from './list-places'
 import type { DrawMemory } from './draw-memory'
+import { lastUnder } from './near-view'
 import type { PaneContext } from './paint-context'
-import { scrollFadeEl } from './paint-chrome'
+import { UNREAD_EDGES, edgesOf, scrollFadeEl } from './paint-chrome'
 import { newRowsEls } from './paint-new-rows'
 import type { PageRow } from './paint-page'
 import { EDGE, END_SPACE } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { ReadGate } from './reads'
 import { isMark } from './paint-row-mark'
+import { isUndo } from './row-lock'
 import type { HomeKey } from './session-homes'
 import type { NewRowsButton } from './still-all'
 
@@ -25,12 +29,6 @@ const BAR_LANE = 16
 
 /** How far a list was scrolled when last read, and the height of its window, which is 0 before its first layout. */
 type ListRead = { y: number; height: number }
-
-/** A list's edges before its first read. A fade drawn at an end lies over the list's empty space there, so it cannot be seen. */
-const UNREAD_EDGES: ListEdges = { isAbove: true, isBelow: true }
-
-const edgesOf = (scroll: ScrollHandle): ListEdges =>
-  listEdges(scroll.offset().y, scroll.viewport_size().height, scroll.content_size().height)
 
 const EDGES = 'list edges'
 const EDGE_READ_LEASE_MS = 1_000
@@ -55,26 +53,20 @@ type DrawnList = {
   /** `ListScroll.rowSteps` as the draw was worked out. */
   rowSteps: number
   isMoving: boolean
+  /** The open row's way to its place, or null when it rests. */
+  arrival: Arrival | null
   /** The button for the rows that wait to come onto All, or null. */
   newRows: NewRowsButton | null
 }
 
 /**
- * The row `j` or `k` moved to, by its mark's place in the list, or the block the person asked for. The list asks for it in each frame while the rows
- * around it move, for `framesLeft` frames, and in each draw until one shows it measured with every row at rest.
+ * The row `j` or `k` moved to, by its mark's place in the list, or the block the person asked for. The list asks for it in
+ * each draw until one shows it at rest, and for `framesLeft` frames after a draw while the rows around it move.
  */
-type Followed = { place: ListPlace; id: string; child: number; framesLeft: number }
+type Followed = { place: ListPlace; id: string; child: number; framesLeft: number; drawnHeight: number }
 
 /** The most frames the list asks for a row after one draw. A longer move brings another draw, which starts them again. */
 const FOLLOW_FRAMES = Math.ceil(1_000 / NEXT_FRAME_MS)
-
-/** The index of the last block drawn under the one at `at`: a PR's last row, or the block itself. */
-function lastUnder(blocks: readonly Block[], at: number): number {
-  if (blocks[at]?.kind !== 'pr') return at
-  const next = blocks.findIndex((b, i) => i > at && b.kind !== 'heading' && b.kind !== 'row')
-
-  return (next < 0 ? blocks.length : next) - 1
-}
 
 /** The part of a context that reads the list later and draws again. */
 type ReadClock = { spawn(body: (cx: ReadClock) => unknown): unknown; sleep(ms?: number): Promise<void>; notify(): void }
@@ -96,6 +88,7 @@ export class ListScroll {
   /** The block whose top a finished draw is to bring into view, once the draw before it brought in the end of what is under it. */
   private landing: { place: ListPlace; id: string } | null = null
   private readonly reads = new ReadGate(EDGE_READ_LEASE_MS)
+  readonly arrivals = new Arrivals()
   /**
    * How many times a key, or a reply field as it opened or its text changed, asked for the selected row, and how many of
    * them a finished draw has shown.
@@ -163,6 +156,21 @@ export class ListScroll {
     this.rowSteps += 1
     this.landing = null
     this.wanted = null
+    this.arrivals.stop()
+  }
+
+  /** Has the next draw worked out from here on bring button `buttonId` of the open row into view. */
+  showButton(rowId: string, buttonId: string): void {
+    this.stopFollowing()
+    this.arrivals.ask(rowId, buttonId)
+  }
+
+  /** Notes where a button of the open row is in the window, as the person presses it. On All, Undo shows its row. */
+  pressed(button: Button, isOnAll: boolean): void {
+    const { id } = button
+    const rowId = this.arrivals.places.rowOf(id)
+    if (rowId !== null) this.arrivals.notePress(rowId, id, this.memory().unseen.spanOf(rowId), this.windowNow())
+    if (isOnAll && isUndo(button)) this.showSelected()
   }
 
   /** Has the next draw worked out from here on bring block `id` into view, which that draw can be the first to have. */
@@ -182,6 +190,7 @@ export class ListScroll {
     this.followed = null
     this.landing = null
     this.wanted = null
+    this.arrivals.scrolled()
     this.scrolled()
   }
 
@@ -194,18 +203,32 @@ export class ListScroll {
     return isAsked || isFollowed ? sought : null
   }
 
-  private follow(place: ListPlace, { rows, selected, rowSteps, isMoving }: DrawnList): void {
-    const id = this.aimIn(place, selected, rowSteps)
+  private follow(place: ListPlace, { rows, selected, rowSteps, isMoving, arrival }: DrawnList): void {
+    const isArriving = this.arrivals.isHeld(arrival)
+    this.arrivals.drew(arrival, isMoving)
+    const id = isArriving ? arrival.id : this.aimIn(place, selected, rowSteps)
     const isSought = (row: PageRow) => row.blockId === id
     const child = id === null || id === selected ? childOf(rows, isMark) : childOf(rows, isSought)
     const isMeasured = rows.find(isMark)?.isMeasured ?? false
     this.shownSteps = Math.max(this.shownSteps, rowSteps)
     this.followed = null
     if (id === null || child === null) return
-    const framesLeft = isMoving ? FOLLOW_FRAMES : 0
-    if (isMoving || !isMeasured) this.followed = { place, id, child, framesLeft }
+    const hasArrived = isArriving && arrival.hasArrived
+    const framesLeft = isMoving && !hasArrived ? FOLLOW_FRAMES : 0
+    if (isMoving || !isMeasured) this.followed = { place, id, child, framesLeft, drawnHeight: this.windowNow().height }
     else this.wanted = null
-    this.handles.get(place)?.scroll_to_item(child)
+    const isThere = hasArrived && isNear(arrival.y, this.scrolledY(place))
+    if (!isThere) this.handles.get(place)?.scroll_to_item(child)
+  }
+
+  /**
+   * Asks again for the row the list follows as boxes spring. A timer can miss frames. The mark it goes to is as tall as
+   * the window was in the last draw, so a resize waits for the next one.
+   */
+  holdFollowed(): void {
+    const { followed } = this
+    const isMarkRight = followed?.place === this.shown && this.windowNow().height === followed.drawnHeight
+    if (isMarkRight) this.handles.get(followed.place)?.scroll_to_item(followed.child)
   }
 
   /** Asks again for the row the list follows, and gives whether it still does in the next frame. */
@@ -213,7 +236,7 @@ export class ListScroll {
     const { followed } = this
     if (followed === null || followed.place !== this.shown || followed.framesLeft === 0) return false
     this.followed = { ...followed, framesLeft: followed.framesLeft - 1 }
-    this.handles.get(followed.place)?.scroll_to_item(followed.child)
+    this.holdFollowed()
 
     return true
   }
@@ -224,10 +247,25 @@ export class ListScroll {
    */
   isInView(id: string): boolean {
     if (this.followed?.id === id && this.followed.place === this.shown) return true
-    const handle = this.shown === null ? undefined : this.handles.get(this.shown)
-    const height = handle?.viewport_size().height ?? 0
+    const window = this.windowNow()
 
-    return !handle || height === 0 || this.memory().unseen.isInWindow(id, { y: handle.offset().y, height })
+    return window.height === 0 || this.memory().unseen.isInWindow(id, window)
+  }
+
+  /** Whether button `buttonId` of row `rowId` is in that window, or a line of its row while the button's place is not known. */
+  isButtonInView(rowId: string, buttonId: string): boolean {
+    const window = this.windowNow()
+    if (window.height === 0) return true
+    const span = this.memory().unseen.spanOf(rowId)
+
+    return this.arrivals.isShown(rowId, buttonId, span, window) ?? this.isInView(rowId)
+  }
+
+  /** How far down the shown list is scrolled and how tall its window is, which is 0 before its first layout. */
+  private windowNow(): ListRead {
+    const handle = this.shown === null ? undefined : this.handles.get(this.shown)
+
+    return { y: handle?.offset().y ?? 0, height: handle?.viewport_size().height ?? 0 }
   }
 
   /**

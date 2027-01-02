@@ -2,11 +2,12 @@ import type { ShownTab } from '../../core/view/tabs'
 import { Background, PathBuilder, div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
+import type { ScrollHandle } from 'gpui-base'
 import type { BannerTone } from '../../core/view/tones'
 import { fitTabs, tabName } from '../../core/view/tabs'
 import { OPEN_HERE_COMMAND } from '../../core/view/degraded'
 import { BANNER_PAD_Y_PT, BOX_BORDER_PT, FILL_PAD_X_PT } from '../../core/view/layout'
-import { SCROLL_FADE_MS, SCROLL_FADE_PT } from '../../core/view/scroll-fades'
+import { SCROLL_FADE_MS, SCROLL_FADE_PT, listEdges, type ListEdges } from '../../core/view/scroll-fades'
 import type { Tone } from './blocks'
 import type { NoticeBanner } from './notice-banner'
 import { fadeEl } from './paint-parts'
@@ -203,6 +204,12 @@ const FILL = PathBuilder.fill()
 /** A box that goes from `paper` at its top, or its bottom, to clear. */
 export const edgeFade = (paper: Theme['background'], isTop: boolean) =>
   window.paint_path(FILL, Background.linear_gradient(isTop ? 180 : 0, tint(paper, 1), tint(paper, 0)))
+
+/** A list's edges before its first read. A fade drawn at an end lies over the list's empty space there, so it cannot be seen. */
+export const UNREAD_EDGES: ListEdges = { isAbove: true, isBelow: true }
+
+export const edgesOf = (scroll: ScrollHandle): ListEdges =>
+  listEdges(scroll.offset().y, scroll.viewport_size().height, scroll.content_size().height)
 
 /** The names of the fades at the list's edges. */
 export const SCROLL_FADES = { top: 'scroll fade top', bottom: 'scroll fade bottom' }

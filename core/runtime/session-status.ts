@@ -17,7 +17,7 @@ import type { StatusPrs } from '../domain/status-prs'
 import type { StatusAnswer } from '../domain/status'
 import { linksOfOpen } from '../domain/status-work-links'
 import { endedLinkedPrs } from '../view/pr-ended'
-import type { Ledger, SessionStatus, StatusFailure, Session } from '../../types'
+import type { Ledger, Milestone, SessionStatus, StatusFailure, Session } from '../../types'
 import type { ListInput } from '../view/timing'
 import { choicesListed, heldAnswerReleased, lookInput, noteShown } from './session-presence'
 
@@ -64,7 +64,8 @@ function withLateAnswers(
  * `turnsApplied` when the update landed. The answer is dropped unless `isStatusCallCurrent`. A saved failure stays
  * until a catch-up call writes (`isCatchUp` also covers a run that cannot catch up), since only a catch-up reads the exchange the failed call missed. `readAt` is when the call read the
  * Status. `readSetAt` is when the goal the call read was set, and `readRemovedAt` when the person made the removal it read.
- * `readEnded` are the linked PRs it read as merged or closed, and `readReleasedAt` the goal's `releasedSetAt` it read.
+ * `readEnded` are the linked PRs it read as merged or closed, `readReleasedAt` the goal's `releasedSetAt` it read,
+ * and `readMilestones` the milestones it read.
  */
 export function appliedStatus<S extends Session>(
   s: S,
@@ -77,6 +78,7 @@ export function appliedStatus<S extends Session>(
   readRemovedAt: number | null = s.ledger.overview?.goalRemoved?.removedAt ?? null,
   readEnded?: readonly string[],
   readReleasedAt: number | null = s.ledger.overview?.goal?.releasedSetAt ?? null,
+  readMilestones: readonly Milestone[] = s.ledger.overview?.milestones ?? [],
 ): S {
   if (!isStatusCallCurrent(s, appliedAfter)) return s
   const askIds = new Set(s.ledger.items.map(i => i.id))
@@ -89,6 +91,7 @@ export function appliedStatus<S extends Session>(
     readRemovedAt,
     statusPrsOf(s, readEnded),
     readReleasedAt,
+    readMilestones,
   )
   const overview = applied && withLateAnswers(s, applied, readAt ?? now, askIds)
 

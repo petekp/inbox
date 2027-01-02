@@ -171,7 +171,7 @@ export function pressOutLabel(action: PrPress['action'], label: string, f: Feedb
 
 export type MergePress = { action: 'pr-merge' | 'pr-merge-order' | 'pr-merge-first'; ref: string }
 
-const isMergePress = (p: PrPress): p is MergePress =>
+export const isMergePress = (p: PrPress): p is MergePress =>
   p.action === 'pr-merge' || p.action === 'pr-merge-order' || p.action === 'pr-merge-first'
 
 export function isPrStaleReadPress(p: PrPress): p is PrStaleReadPress {

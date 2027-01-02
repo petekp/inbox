@@ -1,4 +1,4 @@
-import type { Context, Element, FocusHandle } from 'gpui-kit'
+import type { Context, Element } from 'gpui-kit'
 import { ROW_COPY } from '../../core/view/rows'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import { selectedIn, type Block, type Button } from './blocks'
@@ -7,87 +7,41 @@ import { NO_DRAW, drawOf, fieldHints, hasField, isAnswerDraw } from './controlle
 import { helpBlocks } from './draw-help'
 import { messagePageBlocks } from './draw-coordinator'
 import { bannerBlocks } from './draw-scoped-tree'
-import type { TabCell } from './draw'
 import { copied, type DrawMemory } from './draw-memory'
 import { fittedScreen } from './fetched'
-import type { Followed } from './follow'
+import { foldOf } from './fold-all'
 import { NO_LINES_ABOVE, holdLinesAbove } from './held-line'
 import { heldAsDrawn } from './held-drawn'
+import { arrivesAt } from './arrival'
+import { ListParts } from './list-parts'
 import type { ListPlace } from './list-places'
 import { leftOutOf } from './near-view'
 import { moveRows } from './motion'
 import { pageEvents } from './paint-events'
-import { tabRowsOf, type DrawnOn } from './page-rows'
+import { tabRowsOf } from './page-rows'
 import { ownTabCells } from './page-tabs'
 import { barEl } from './paint-bar'
 import { SCROLL_FADES } from './paint-chrome'
 import { listPageEls, messagePageEls, paneEl, rootScreenEl, type PageTop, type TypedKey } from './paint-screen'
 import { nextPageMemory, setOffSlide, sizeReportsOf, slidingPage, takeListHeight } from './paint-slide'
-import type { ListScroll } from './paint-list'
 import { blockEl } from './paint-blocks'
 import type { PaneContext } from './paint-context'
-import { fieldStateOf, type DrawnFields } from './paint-field'
+import { fieldStateOf } from './paint-field'
 import { spacedRows } from './paint-space'
 import type { PaintEnv } from './paint-env'
-import { EDGE, END_SPACE, onSize, paneFit } from './paint-theme'
+import type { InboxRenderHost } from './paint-render-host'
+import { onSize, paneFit } from './pane-fit'
 import type { Paint } from './paint-theme'
 import { bannersOf, terminalNotes } from './pane-notes'
-import type { PanePages } from './pane-pages'
-import type { PaneSteps } from './paint-steps'
-import type { PaneSight } from './pane-sight'
-import type { PaneWidth } from './pane-width'
-import type { ReducedMotion } from './reduced-motion'
-import type { RefusalNotice } from './refusal-notice'
 import { NO_PROJECTS } from './draw-project-list'
 import { READING_SCREEN, helpVersionOf } from './screen'
 import { pagesAt, slideEndsAt } from './slide'
 import { statusDrawn } from './status-look'
 import type { Page, PageRow, PageWork } from './paint-page'
 import { LIST_INPUT_STEP_MS } from './view-inputs'
-import type { LookReports } from './look-reports'
 import { timeLeftDraws } from './time-left'
-import type { ScopeController } from './scope-controller'
+import { isLocked, rowLockOf } from './row-lock'
 import { nextDrawAt } from './wake'
-
-/** What the pane gives each step that works out its page. */
-type InboxRenderHost = DrawnFields & {
-  /** The pages for this draw to show. */
-  nextPages(): PanePages
-  /** What runs on the terminal the look follows. */
-  atTerminal: Followed
-  paneWidth: number
-  width: PaneWidth
-  readonly drawn: DrawMemory
-  focus: FocusHandle | null
-  movedAt: number
-  notice: RefusalNotice
-  steps: PaneSteps
-  sight: PaneSight
-  look: LookReports
-  scopes: Pick<ScopeController, 'putAway' | 'results'>
-  reducedMotion: ReducedMotion
-  scroll: ListScroll | null
-  /** Whether the open text field went while the person typed in it. */
-  isFieldLost: boolean
-  turned(cx: PaneContext): void
-  movePage(place: string, move: (pages: PanePages) => void, cx: PaneContext): void
-  takeKeys(cx: PaneContext): void
-  focusTerminal(terminal?: string): void
-  /** Presses `button` on the page and list it was drawn on. */
-  pressButton(on: DrawnOn, button: Button, by: { isKey: boolean; isAll: boolean }, cx: PaneContext): void
-  onKey(drawn: DrawnKeys, key: TypedKey, cx: PaneContext): void
-}
-
-/** What a key acts on: the page one draw showed, with its tabs and blocks. */
-export type DrawnKeys = DrawnOn & {
-  tabs: TabCell[]
-  blocks: Block[]
-  isHelpShown: boolean
-  /** The row whose text field was open, or null. */
-  typing: string | null
-  /** Names the page on top at the draw. */
-  place: string
-}
 
 /** Works out the page to show, with what draws it. `isShort` is as in `PaneSteps`. */
 export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneContext, isShort: boolean): PageWork {
@@ -139,6 +93,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const fit = fitted?.fit ?? paneFit(look, zoom)
   const screen = isChoosingTab ? READING_SCREEN : (fitted?.screen ?? null)
   const inbox = screen?.is === 'inbox' ? screen : null
+  const askedKey = list?.selectedKey ?? null
   const scoped = shownList
     ? shownList.list.draw(pages.sessions, shownList.scope, at, now, isShort, sight.isArrangedAgain)
     : null
@@ -176,11 +131,21 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     else host.takeKeys(keysCx)
   }
   const eventsBy = (by: Parameters<typeof pageEvents>[4]) => pageEvents(host, drawnOn, place, takeKeys, by)
+  const isLockedNow = (button: Button) => isLocked(next.lock, button, Date.now())
   const paint: Paint = {
     t,
     mono,
     ...eventsBy((on, run) => steps.inRow(on, run)),
     takesClick: (e, turns) => steps.clicks.takes(e.click_count, turns),
+    isLocked: isLockedNow,
+    partSize: key => size => host.scroll?.arrivals.places.measured(key, size.height),
+    boxMoved: () => host.scroll?.holdFollowed(),
+    notePanel: row => host.scroll?.arrivals.places.drew(row, zoom),
+    pressBegins: button => steps.clickStart.begins(button, isLockedNow(button)),
+    takesPress: (e, button) =>
+      steps.clicks.takes(e.click_count, foldOf(button.does)) &&
+      steps.clickStart.isOpen(button, e.click_count) &&
+      !isLockedNow(button),
     leftKey: pages.stack.leftKey,
     motion: new Map(),
     heights: next.heights,
@@ -251,6 +216,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     next.timeLeft = new Map()
     next.tracksOf = ''
     next.blocks = []
+    next.lock = null
     next.lastDraw = { ...NO_DRAW, tab: ui.tab }
     status.drew(null, now)
     const refusal = host.notice.draw(() => false, ui.listInput, now)
@@ -324,6 +290,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   yield
   next.linesAbove = heldAsDrawn(held, lastAbove, moved)
   next.tracks = moved.tracks
+  next.lock = rowLockOf(last.lock, shown, next.tracks, host.movedAt, now)
   next.tracksOf = tracksOf
   paint.motion = moved.motion
   const refusal = host.notice.draw(id => shown.some(b => b.id === id), (list?.settled ?? page).ui.listInput, now)
@@ -341,21 +308,35 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   /** The block to scroll into view as the page comes on screen, or null. */
   const comesInto = () => (isInboxShown && revealed?.tab === ui.tab ? revealed.id : pages.cameFrom(moved.blocks))
   next.unseen.look(isHelpShown ? null : (host.scroll?.readAt(pagePlace) ?? null))
-  let { near } = next
-  let isOnlyInView = isNewPage
-  if (listScroll) {
-    const heightBeforeRead = (next.listHeight ?? window.viewport_size().height) / zoom
-    const wrapsAt = `${host.paneWidth} ${zoom}`
-    paint.wasLeftOut = leftOutOf(near)
-    paint.partsOf = items => {
-      const read = listScroll.readAt(pagePlace)
-      const height = read.height > 0 ? read.height : heightBeforeRead
-      const aim = listScroll.aimIn(pagePlace, paint.selected, rowSteps) ?? (isNewPage ? comesInto() : null)
-      const listView = { place: pagePlace, y: read.y, height, start: EDGE, end: END_SPACE, aim, wrapsAt }
-      const isAgain = near !== next.near
-      return near.partsOf(items, listView, moved.tracks, isAgain ? Date.now() : now, isOnlyInView)
+  let listParts: ListParts | null = null
+  const { scroll } = host
+  if (scroll && !isHelpShown) {
+    const opened = {
+      place: pagePlace,
+      selected: paint.selected,
+      answeredId: pages.top.is === 'all' ? askedKey : null,
+      movedAt: host.movedAt,
+      isAtOnce: host.reducedMotion.isOn,
+      now,
     }
-  } else next.near.forget()
+    const pickedList = {
+      scroll,
+      place: pagePlace,
+      heightBeforeRead: (next.listHeight ?? window.viewport_size().height) / zoom,
+      aim: () => scroll.aimIn(pagePlace, paint.selected, rowSteps) ?? (isNewPage ? comesInto() : null),
+      wrapsAt: `${host.paneWidth} ${zoom}`,
+      moved,
+      lastUnseen: last.unseen,
+      now,
+    }
+    const near = listScroll ? next.near : null
+    const parts = new ListParts(pickedList, near, isNewPage, isNewPage ? null : scroll.arrivals.next(opened))
+    listParts = parts
+    paint.partsOf = items => parts.of(items)
+  }
+  if (listScroll) paint.wasLeftOut = leftOutOf(next.near)
+  else next.near.forget()
+  const arrivesNext = () => arrivesAt(listParts?.arrival ?? null, now)
   const listInput = (listCx: PaneContext) => {
     steps.acted()
     if (list) return list.useList()
@@ -370,7 +351,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const spaced = yield* spacedRows(moved.blocks, paint, blockEl)
   const leavesOutRows = isShort && next.near.nextAt !== null
   const isAtRest = () => {
-    const ownWakes = [held.nextAt, next.tabCounts.nextAt, next.insets.nextAt]
+    const ownWakes = [held.nextAt, next.tabCounts.nextAt, next.insets.nextAt, arrivesNext()]
     return (
       !isShort &&
       nextDrawAt(now, moved, ownWakes) === null &&
@@ -438,6 +419,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
           selected,
           rowSteps,
           isMoving: !isAtRest(),
+          arrival: listParts?.arrival ?? null,
           newRows: drawnOn.all?.rows.newRows ?? null,
         },
         isPickedAgain ? null : comesInto(),
@@ -458,6 +440,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
         held.nextAt,
         next.tabCounts.nextAt,
         next.insets.nextAt,
+        arrivesNext(),
+        next.lock !== null && next.lock.until > now ? next.lock.until : null,
         scoped?.wakeAt ?? null,
         runRows?.wakeAt ?? null,
         refusal?.wakeAt ?? null,
@@ -465,8 +449,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     },
   })
   const pickAgain = function* (last: DrawMemory, isHeld: boolean): PageWork {
-    near = copied(last.near)
-    isOnlyInView = isHeld && near.isScrolledTo(listScroll?.readAt(pagePlace).y ?? 0)
+    const near = copied(last.near)
+    listParts?.again(near, isHeld && near.isScrolledTo(listScroll?.readAt(pagePlace).y ?? 0))
     paint.wasLeftOut = leftOutOf(near)
     const memory = { ...next, near, unseen: copied(next.unseen), slide: pagesAt(last.slide, Date.now()) }
 

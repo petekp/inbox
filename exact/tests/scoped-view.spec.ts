@@ -347,7 +347,7 @@ test('projectScopedSnapshot passes isSnapshot, orders mobile Tier 1->2->3, dedup
   expect(clientSnapshot(view, VIEW_SCHEMA).session).toBe(SCOPE_ALL_ID)
 
   // Tier 1 (stop) -> Tier 2 (standard question) -> Tier 3 (design choice); zero "For desk" labels.
-  expect(view.asks.map(a => a.title)).toEqual(['Stopped: Rate limit', 'Ship API migration?', 'Pick color palette'])
+  expect(view.asks.map(a => a.title)).toEqual(['Worker', 'Ship API migration?', 'Pick color palette'])
   expect(JSON.stringify(view.asks).toLowerCase()).not.toContain('for desk')
 
   expect(view.statusRows.every(r => r.seen.length === 0)).toBe(true)

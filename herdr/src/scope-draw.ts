@@ -239,7 +239,10 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const rowIds = rowIdsOf(first)
   const workIds = new Set(first.blocks.filter(b => b.kind === 'work').map(b => b.id))
   const isDrawn = selectedKey !== null && rowIds.includes(selectedKey)
-  const goneKey = selectedKey !== null && !isDrawn && lastRowIds.includes(selectedKey) ? selectedKey : null
+  const isGone = selectedKey !== null && !isDrawn && lastRowIds.includes(selectedKey)
+  const isRun = scope.kind === 'all'
+  // All's own draw goes on to the next row, which it picks from the hidden ones too.
+  const goneKey = isGone && !isRun ? selectedKey : null
   const keyAfter = (gone: string) => {
     const { collapsedRows, pressErrors } = inputs
     const waits = scopedWaits(lastRowIds, { view: first.still?.view ?? view, lookup, collapsedRows, pressErrors })
@@ -279,7 +282,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const hasPageOrder = (result.under?.page.order ?? []).length > 0
   const drawn = {
     homes: new Map([...inputs.sessions].map(([key, session]) => [key, session.homeKey])),
-    selectedKey: result.selectedKey ?? (scope.kind === 'fleet' ? null : nextKey),
+    selectedKey: result.selectedKey ?? (isGone || !isRun ? null : nextKey),
     heldOwnRow: hasPageOrder && result.selectedKey === null ? inputs.ownRow : null,
     typing: inputs.typing !== null && result.replyTargets.has(inputs.typing) ? inputs.typing : null,
     rowIds: nearRowIds(result),

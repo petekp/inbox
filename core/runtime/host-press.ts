@@ -323,9 +323,10 @@ export async function startPress<S extends Session>(
     const pressLasts =
       firstSend && deliveryId ? withDeliveryId(lasts, Object.keys(lasts), at, firstSend.text, deliveryId) : lasts
     const withCommand = (id: string, last: LastAction): LastAction => {
-      const isEarlierPress = last.at === here.lastActions[id]?.at
+      const isMadeByCommand = last.at === at
+      const isHeldAgain = isHeldSend(last) && !isHeldSend(here.lastActions[id])
 
-      return commandId && !isEarlierPress ? { ...last, commandId } : last
+      return commandId && (isMadeByCommand || isHeldAgain) ? { ...last, commandId } : last
     }
     const undoneId = !isPrPress(p) && p.action === 'undo' ? undoneCommand(s, rowId) : undefined
     const next: S = {

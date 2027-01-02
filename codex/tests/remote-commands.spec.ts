@@ -81,6 +81,25 @@ test("a companion's Cancel takes back only the press it names, and names none fr
   assert.deepEqual(await cancelled(null), [false, undefined])
 })
 
+for (const [was, delivery] of [
+  ['failed', { state: 'failed', reason: 'The agent is gone.' }],
+  ['queued', { state: 'queued', message: 'Use Node' }],
+] as const)
+  test(`a companion's Cancel that puts back a ${was} reply reads applied, with no message of its own`, async () => {
+    const f = fixture()
+    f.host.settleWindowMs = 5000
+    const reply = (text: string) => f.run({ ...f.command(), press: { action: 'type', id: 'i1', text } })
+    await reply('Use Node')
+    await setRowDelivery(f, delivery)
+    await reply('Use Bun')
+    const cancel = { ...f.command(), press: { action: 'undo' as const, id: 'i1' } }
+    await f.run(cancel)
+    assert.equal(f.state().lastActions.i1?.reply, 'Use Node')
+    assert.equal(f.state().lastActions.i1?.delivery?.state, was)
+    const { state, error, pendingDelivery, delivered } = (await f.receipt(cancel.id)) ?? {}
+    assert.deepEqual([state, error, pendingDelivery, delivered], ['applied', null, false, false])
+  })
+
 test('compacted history rejects an old command even when its row returns to its original state', async () => {
   const f = fixture()
   const first = f.command()
@@ -244,7 +263,7 @@ test('a command left running by a process that has ended stops running, and its 
   await f.run({ ...f.command(), expected: 'a different row version' })
   const receipt = await f.receipt(c.id)
   assert.equal(receipt?.state, 'failed')
-  assert.equal(receipt?.error, 'The host could not confirm this action.')
+  assert.equal(receipt?.error, 'This action was interrupted, so it may not have run.')
   assert.equal(f.state().lastActions.i1?.delivery?.state, 'failed')
 })
 

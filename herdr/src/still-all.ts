@@ -49,6 +49,8 @@ type Arranging = {
   placing: string | null
   isMoreShown: (sessionKey: string) => boolean
   alwaysShown: (view: ScopedView) => ReadonlySet<string>
+  /** Chooses the row to open from every row of the page, those behind a goal's line too. */
+  pick: (view: ScopedView, projects: readonly Project[]) => string | null
   bannersOf: (view: ScopedView) => PageBanner[]
 }
 
@@ -56,6 +58,7 @@ type ArrangedPage = {
   /** What the page is drawn from. */
   view: ScopedView
   projects: Project[]
+  pickedId: string | null
   order: ShownOrder
   still: StillPage
   /** Its notices, with the ones that are over marked so. */
@@ -78,6 +81,9 @@ function noticedState(session: RowSession | undefined): NoticedSession {
   if (read?.is !== 'read') return 'quiet'
   return read.isNotTakingPresses ? 'faulty' : 'working'
 }
+
+/** Whether an answer can reach the session now. */
+export const isReached = (session: RowSession | undefined): boolean => noticedState(session) !== 'faulty'
 
 /** The steps a row offers, which its open form lists. */
 const stepsOf = (session: RowSession | undefined, id: string): string => {
@@ -120,12 +126,13 @@ export function arrangedPage(o: Arranging): ArrangedPage {
   const projectsOf = (view: ScopedView, order: ShownOrder, isOpening: boolean) => {
     const asked = o.placing === null ? [] : [o.placing]
     const alwaysShown = new Set([...o.alwaysShown(view), ...asked])
+    const pick = (projects: readonly Project[]) => o.pick(view, projects)
     // A page the look has drawn keeps its order, also while a session is not read yet.
-    return projectsPage({ ...view, unreadSessions: 0 }, order, { alwaysShown, isMoreShown, isOpening })
+    return projectsPage({ ...view, unreadSessions: 0 }, order, { alwaysShown, isMoreShown, isOpening, pick })
   }
   const arranged = (): ArrangedPage => {
     const { live } = o
-    const { projects, order } = projectsOf(live, o.order, o.isOpening)
+    const { projects, order, pickedId } = projectsOf(live, o.order, o.isOpening)
     const drawnFrom = new Map(
       live.asks.flatMap(row => {
         const session = sessions.get(row.sessionKey)
@@ -136,6 +143,7 @@ export function arrangedPage(o: Arranging): ArrangedPage {
     return {
       view: live,
       projects,
+      pickedId,
       order,
       still: { view: live, drawnFrom, banners },
       banners,
@@ -162,7 +170,7 @@ export function arrangedPage(o: Arranging): ArrangedPage {
     isSame,
     isOut: id => out.has(id),
   })
-  const { projects, order } = projectsOf(view, o.order, false)
+  const { projects, order, pickedId } = projectsOf(view, o.order, false)
   if (projects.length === 0) return arranged()
 
   const now = projectsOf(live, order, false).projects
@@ -187,6 +195,7 @@ export function arrangedPage(o: Arranging): ArrangedPage {
   return {
     view,
     projects: withLiveMarks(projects, now),
+    pickedId,
     order,
     still: { ...still, view, drawnFrom },
     banners: withEnded(still.banners, liveBanners, key => noticedState(lookup(key))),

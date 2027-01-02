@@ -2,6 +2,7 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { sessionKeyOf, type SessionSummary, type SummaryAsk } from '../core/domain/session-tree'
 import { buildScopedView } from '../core/view/scoped-view'
+import { askLines } from '../core/view/scoped-from'
 import { groupScopedAsks } from '../core/view/scoped-groups'
 import type { ScopedAskRow } from '../core/view/scoped-view'
 import { resumeAllHeading, resumeNote, showsResumeResult, stopResumeLine } from '../core/view/scoped-resume'
@@ -63,6 +64,36 @@ function stopped(sessionId: string, stopKind: SummaryAsk['stopKind']): SessionSu
     capabilities: { canFocus: false, remoteActions: ['resume'] },
   }
 }
+
+describe('the row of a stopped session', () => {
+  const lead = { ...stopped('lead', 'usage-limit'), name: 'harbor' }
+  const searching = {
+    ...stopped('search', 'usage-limit'),
+    name: 'harbor [Search finds old trips]',
+    explicitParentKey: lead.sessionKey,
+  }
+  const linesIn = (scope: Parameters<typeof buildScopedView>[0]['scope']) =>
+    buildScopedView({ summaries: [lead, searching], scope, mode: 'desktop' }).asks.map(r => {
+      const { title, under } = askLines(r)
+      return { title, under }
+    })
+
+  test('has the session’s own name as its title beside rows of others, with why it stopped under it', () => {
+    expect(linesIn({ kind: 'fleet', rootKey: lead.sessionKey })).toEqual(
+      expect.arrayContaining([
+        { title: 'Search finds old trips', under: 'Stopped search' },
+        { title: 'Stopped lead', under: null },
+      ]),
+    )
+    expect(linesIn({ kind: 'all' })).toContainEqual({ title: 'harbor', under: 'Stopped lead' })
+  })
+
+  test('says only why it stopped on a page that names it', () => {
+    expect(linesIn({ kind: 'session', sessionKey: searching.sessionKey })).toEqual([
+      { title: 'Stopped search', under: null },
+    ])
+  })
+})
 
 describe('scoped Resume all', () => {
   test('multi-session scopes put API error stops first in their own group, and one session keeps its stop in place', () => {
@@ -134,6 +165,7 @@ const askRow = (key: SessionKey, ask: SummaryAsk): ScopedAskRow => ({
   sessionName: key,
   parentName: null,
   shortName: 'Session',
+  stoppedName: null,
   lineage: [],
   lineageKeys: [],
   host: 'local',

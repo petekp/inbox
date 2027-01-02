@@ -4,6 +4,7 @@ import { expect, test } from 'bun:test'
 import { SETTLED_MS } from '../../core/view/timing'
 import { NEVER_STARTED, START_BY_MS } from '../src/out'
 import { PressStart } from '../src/press-start'
+import { waitForLock } from './agents'
 import { steps } from './counted-mod'
 import { allOf } from './gpui-stand-in'
 import { hostCall } from './host-tasks'
@@ -52,6 +53,7 @@ for (const { page, by, key, label } of PRESSES)
       const row = rowAt(panel)
       const press = async () => {
         if (rowAt(panel) !== row) panel.click(nodeIn(panel.paint(), n => n.id === `row ${row}`, row))
+        waitForLock(panel, later)
         const root = panel.paint()
         try {
           if (by === 'key') panel.press(key, root)
@@ -306,6 +308,7 @@ test('a press on the All page that Herdr stopped just after it went out never re
     }
     return { ...sent, finish }
   })
+  waitForLock(panel, later)
   panel.press('x', panel.paint())
   await panel.settle()
   steps.stopAt = Infinity

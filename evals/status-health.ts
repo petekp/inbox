@@ -14,7 +14,7 @@ import { isOpen, nameKey, clipWords, hasSameWords, NAME_KEPT } from '../core/dom
 import { hasRunningGoal } from '../core/domain/status-next-goal'
 import { STATUS_RECORD_VERSION } from '../core/runtime/status-records'
 import type { StatusRecord } from '../core/runtime/status-records'
-import type { SessionStatus, Subject } from '../types'
+import type { Milestone, SessionStatus, Subject } from '../types'
 
 const USAGE = 'Usage: scripts/status-health.sh [--sessions] <records folder>'
 const { values, positionals } = parseArgs({
@@ -39,6 +39,7 @@ type Replayed = {
   prs: StatusPrs
   readSetAt: number | null
   readRemovedAt: number | null
+  readMilestones: readonly Milestone[]
 }
 
 /** The time the answer applied: the call's start plus the time its attempts took. */
@@ -86,13 +87,17 @@ function replay(session: number, record: StatusRecord, previous: SessionStatus |
   const askIds = new Set((record.input?.asks ?? []).map(i => i.id))
   const ended = new Set(record.input?.endedPrs?.map(pr => pr.ref))
   const prs = { ...NO_PRS, open: record.input?.prs ?? [], ended }
+  const readLast = upgradeStatus(record.input?.last ?? null)
   const readSetAt = record.input?.last?.goal?.setAt ?? null
   const readReleasedAt = record.input?.last?.goal?.releasedSetAt ?? null
+  const readRemovedAt = readLast?.goalRemoved?.removedAt ?? null
+  const readMilestones = readLast?.milestones ?? []
   const isApplied = answer !== null && record.isWritten
-  const readRemovedAt = upgradeStatus(record.input?.last ?? null)?.goalRemoved?.removedAt ?? null
-  const after = isApplied ? applyStatus(base, answer, now, askIds, readSetAt, readRemovedAt, prs, readReleasedAt) : base
+  const after = isApplied
+    ? applyStatus(base, answer, now, askIds, readSetAt, readRemovedAt, prs, readReleasedAt, readMilestones)
+    : base
 
-  return { session, record, answer, base, after, now, askIds, prs, readSetAt, readRemovedAt }
+  return { session, record, answer, base, after, now, askIds, prs, readSetAt, readRemovedAt, readMilestones }
 }
 
 function readRecords(folder: string): Replayed[] {
@@ -247,9 +252,11 @@ function dropsByKind(rs: Replayed[]): Map<string, { written: number; dropped: nu
   for (const r of rs) {
     const ops = opsOf(r.answer)
     if (!r.record.isWritten || ops.length === 0) continue
-    let before = canon(applyOps(r.base, [], r.now, r.askIds, r.readSetAt, r.readRemovedAt, r.prs))
+    let before = canon(applyOps(r.base, [], r.now, r.askIds, r.readSetAt, r.readRemovedAt, r.prs, r.readMilestones))
     for (let k = 1; k <= ops.length; k++) {
-      const after = canon(applyOps(r.base, ops.slice(0, k), r.now, r.askIds, r.readSetAt, r.readRemovedAt, r.prs))
+      const after = canon(
+        applyOps(r.base, ops.slice(0, k), r.now, r.askIds, r.readSetAt, r.readRemovedAt, r.prs, r.readMilestones),
+      )
       const kind = ops[k - 1]!.kind
       const c = counts.get(kind) ?? { written: 0, dropped: 0 }
       c.written += 1

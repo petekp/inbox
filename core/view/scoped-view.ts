@@ -2,6 +2,7 @@ import {
   buildSessionTree,
   hasLiveSession,
   resolveScope,
+  nameUnderSession,
   sessionDisplayName,
   type OrphanProvenance,
   type Scope,
@@ -48,6 +49,8 @@ export type ScopedAskRow = {
   goal: string | null
   tier: AskUrgencyTier
   ask: SummaryAsk
+  /** On a page of several sessions, what the row of a stopped one calls it. Null for the page's own session. */
+  stoppedName: string | null
   canFocus: boolean
   autoExpand: boolean
   remoteActions?: readonly string[]
@@ -238,11 +241,15 @@ export function buildScopedView(
     const lin = lineages.get(s.sessionKey)
     const lineage = lin?.names ?? []
     const isPermission = ask.kind === 'permission'
+    const isPagesOwn = input.scope.kind === 'fleet' && input.scope.rootKey === s.sessionKey
+    const isNamedStop = ask.kind === 'stop' && isMultiSession && !isPagesOwn
+    const shortName = sessionShortName(s.name, s.head)
+
     return {
       key: scopedRowKey(s.sessionKey, ask.id),
       sessionKey: s.sessionKey,
       sessionName: s.name,
-      shortName: sessionShortName(s.name, s.head),
+      shortName,
       parentName: lineage.at(-1) ?? null,
       lineage,
       lineageKeys: lin?.keys ?? [],
@@ -251,6 +258,12 @@ export function buildScopedView(
       goal: isPermission ? null : s.goal,
       tier: askUrgencyTier(ask),
       ask: inWords(s, ask),
+      stoppedName: isNamedStop
+        ? nameUnderSession(
+            shortName,
+            lineage.map(n => sessionDisplayName(n)),
+          )
+        : null,
       canFocus: s.capabilities.canFocus,
       autoExpand: false,
       remoteActions: s.capabilities.remoteActions,

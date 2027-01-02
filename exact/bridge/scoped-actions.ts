@@ -1,8 +1,8 @@
 import { FINDING_GROUPS } from '../../core/view/help'
-import { shortAgo, type ActionIcon, type RowView } from '../../core/view/rows'
+import { DOT, shortAgo, type ActionIcon, type RowView } from '../../core/view/rows'
 import { scopedWithGoThere } from '../../core/view/go-there'
 import { fromLineRoom, NO_LINE_ROOM, type FromLineRoom } from '../../core/view/from-line-room'
-import { fromParts, rowFrom } from '../../core/view/scoped-from'
+import { askLines, fromParts, rowFrom } from '../../core/view/scoped-from'
 import type { ScopedGroup } from '../../core/view/scoped-groups'
 import { prName } from '../../core/domain/forge'
 import { actionId } from '../../core/domain/press-labels'
@@ -233,11 +233,14 @@ const PHONE_TEXT_SCALE = 14 / 13
 function fromFieldsOf(
   row: ScopedAskRow | ScopedFindingRow,
   lead: string,
-  { group, openLead, localHost }: { group?: ScopedGroup; openLead?: string; localHost?: string | null } = {},
+  {
+    openLead,
+    ...where
+  }: { group?: ScopedGroup; openLead?: string; localHost?: string | null; isNamedByTitle?: boolean } = {},
 ): Pick<ScopedRow, 'fromName' | 'fromOrigin' | keyof FromLineRoom> {
-  const isAmongSessions = group !== undefined || openLead !== undefined
+  const isAmongSessions = where.group !== undefined || openLead !== undefined
   if (!isAmongSessions) return { fromName: '', fromOrigin: '', ...NO_LINE_ROOM }
-  const parts = fromParts(openLead ?? lead, rowFrom(row, { group, localHost }))
+  const parts = fromParts(openLead ?? lead, rowFrom(row, where))
 
   return {
     fromName: parts.name,
@@ -324,7 +327,7 @@ export function askRowToInboxRow(
       ...(opensPr ? { localEffects: [{ kind: 'open', target: prPage, name: prName(press.ref, undefined) }] } : {}),
       hotkey: planned.hotkey ?? '',
       out: planned.is === 'press' && planned.pending,
-      icon: step?.icon,
+      icon: isRetry ? RETRY_ICON : step?.icon,
       disabled: step?.disabled || (opensPr && !prPage) || isRefused,
       reason: isRefused ? DISMISS_THERE : step?.reason || undefined,
       actions,
@@ -345,8 +348,10 @@ export function askRowToInboxRow(
     return button && label !== null ? [{ id: `${idx}:${label}`, label, button, body: [], reason }] : []
   })
 
+  const { title, under, isNamedByTitle } = askLines(row, opts?.openLead !== undefined)
+  const holdsUp = ask.holdsUp.length > 0 ? `Holds up ${ask.holdsUp.join(', ')}` : ''
   const detail = [ask.pr ? null : ask.context, points ? null : ask.pointLines].filter(Boolean).join('\n')
-  const lineUnder = ask.pr ? (ask.context ?? '') : ask.holdsUp.length > 0 ? `Holds up ${ask.holdsUp.join(', ')}` : ''
+  const lineUnder = ask.pr ? (under ?? '') : [under, holdsUp].filter(Boolean).join(DOT)
 
   return {
     id: drawnRow,
@@ -356,7 +361,7 @@ export function askRowToInboxRow(
     previous: '',
     collapse: '',
     kind: ask.kind === 'task' || ask.kind === 'pr' ? ask.kind : 'question',
-    title: ask.title,
+    title,
     detail,
     context: ask.command ?? row.goal ?? '',
     recommendation: ask.recReason ? `${ask.rec ?? 'Recommended'}: ${ask.recReason}` : '',
@@ -368,7 +373,7 @@ export function askRowToInboxRow(
     actions: withoutLocalActions(buttons),
     shownActions: buttons,
     allActions: buttons,
-    titleParts: inlineParts(ask.title),
+    titleParts: inlineParts(title),
     detailParts: detail ? inlineParts(detail) : [],
     contextParts: ask.command ? commandParts(ask.command) : inlineParts(row.goal ?? ''),
     holdsUpParts: inlineParts(lineUnder),
@@ -378,7 +383,7 @@ export function askRowToInboxRow(
     replyHint: `Reply to ${row.shortName}…`,
     fileLabel: opts?.own?.fileLabel ?? '',
     fileName: opts?.own?.fileName ?? '',
-    ...fromFieldsOf(row, lineUnder, opts),
+    ...fromFieldsOf(row, lineUnder, { ...opts, isNamedByTitle }),
     age: scopedAge(ask, now),
     markTone: tone,
     markColor: toneColor(tone),

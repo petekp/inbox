@@ -1,5 +1,6 @@
 import type { Milestone, SessionStatus, Subject } from '../../types'
 import { isFiledForLater, isOpen, MILESTONES_MAX } from './status-limits'
+import { withFinishedKept } from './status-steps'
 import { withWorkLinks } from './status-work-links'
 
 /** When the subject last opened: its NEW, or the SET or NEW that last opened it again, or open work dropped into it. */
@@ -163,7 +164,7 @@ export function withoutLinksTo(o: SessionStatus, milestones: readonly Milestone[
 /**
  * The goal once an answer has applied. A typed goal carries the milestones of the goal before it until an answer from a
  * call that read this goal applies: that answer keeps up to `MILESTONES_MAX` of the milestones it names in `named` and
- * has not dropped, in the order of the lines that first name them, which is its plan, and the rest go. While the goal waits, the carried milestones do not count toward that limit. Until it keeps one, the goal still waits for its milestones. Otherwise each milestone whose linked work closed is
+ * has not dropped, in the order of the lines that first name them, which is its plan, and the rest go, the finished ones to the past steps. While the goal waits, the carried milestones do not count toward that limit. Until it keeps one, the goal still waits for its milestones. Otherwise each milestone whose linked work closed is
  * closed, as `withWorkDoneMilestones` says, each queued one whose linked work is under way starts, and each done one
  * that an open ask in `askIds` or an open PR in `prRefs` holds up opens again, as `withHeldMilestonesOpen` says against `saved` and then
  * `before`, the Status the answer found, also in the answer that gives a typed goal its milestones. The was line goes
@@ -206,7 +207,8 @@ export function settleGoal(
     isAwaiting === g.isAwaitingMilestones &&
     metAt === g.metAt
   if (isSame) return o
-  const settled = { ...o, milestones, goal: { ...g, was, isAwaitingMilestones: isAwaiting, metAt } }
+  const finished = isAnswerForNewGoal ? withFinishedKept(o) : o
+  const settled = { ...finished, milestones, goal: { ...g, was, isAwaitingMilestones: isAwaiting, metAt } }
 
   return isAnswerForNewGoal ? withoutLinksTo(settled, milestones) : settled
 }

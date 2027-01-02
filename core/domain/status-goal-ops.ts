@@ -27,7 +27,7 @@ import {
 } from './status-limits'
 import { withoutWaitingResult } from './goal-result'
 import { inferredGoal } from './status-inferred-goal'
-import { withFinishedKept, writeStillNeeds } from './status-steps'
+import { withFinishedKept, withPastNews, writeStillNeeds } from './status-steps'
 import { linksWith, withWorkMoved } from './status-work-links'
 
 /** The share of a GOAL line's words, as stems, that a goal must hold for the line to restate it. */
@@ -363,7 +363,7 @@ export function restoreGoal(o: SessionStatus): SessionStatus {
   return {
     ...withoutWaitingResult(o),
     goal: r.goal,
-    milestones: r.milestones,
+    milestones: withPastNews(o, r.milestones),
     serves,
     askSubjects: r.askSubjects,
     prSubjects: r.prSubjects,
@@ -375,8 +375,9 @@ export function restoreGoal(o: SessionStatus): SessionStatus {
 /**
  * A goal the person typed, which makes the goal theirs. A rewording of a goal that is not met keeps its milestones and
  * needs no message, and so does an edit of the words over milestones the agent set. A met goal
- * typed again is a new goal. Any other goal replaces it, unlinks every subject, and carries the milestones until the
- * Status call that reads it keeps the ones it names. The page draws none of them until then.
+ * typed again is a new goal. Any other goal replaces it, unlinks every subject but the finished ones under finished
+ * milestones, which still say what the person waits for, and carries the milestones until the Status call that reads it
+ * keeps the ones it names. The page draws none of them until then.
  */
 export function setTypedGoal(o: SessionStatus, text: string, now: number): SessionStatus {
   const typed = clipWords(text, DESCRIPTION_KEPT)
@@ -395,5 +396,11 @@ export function setTypedGoal(o: SessionStatus, text: string, now: number): Sessi
     source: 'typed',
   }
 
-  return { ...withoutWaitingResult(o), goal, goalRemoved: null, goalRefused: null, serves: {} }
+  const kept = withFinishedKept(withoutWaitingResult(o))
+  const doneIds = new Set([...kept.subjects, ...kept.milestones].filter(x => x.status === 'done').map(x => x.id))
+  const serves = Object.fromEntries(
+    Object.entries(kept.serves).filter(([id, to]) => doneIds.has(id) && doneIds.has(to)),
+  )
+
+  return { ...kept, goal, goalRemoved: null, goalRefused: null, serves }
 }
