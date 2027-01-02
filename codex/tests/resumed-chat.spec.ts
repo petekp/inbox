@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -11,7 +11,9 @@ import type { Run } from '../../core/domain/gh'
 import { statusChanged } from '../../core/runtime/session-status'
 import { turnStarted } from '../../core/runtime/session-turns'
 import { herdrTerminal, readClaim } from '../../node-host/herdr-terminal'
+import { run as nodeRun } from '../../node-host/run'
 import { herdrOnWrite } from '../src/host'
+import { ancestorCodex } from '../src/cli'
 import { isExecResume, isInExecResume, resumedChatOf } from '../src/codex-command'
 import { publishResumedChat } from '../src/resumed-chat'
 import { readState, updateState } from '../src/state'
@@ -33,11 +35,10 @@ async function endedChat(
   t.after(() => rm(home, { recursive: true, force: true }))
   const dir = join(home, 'data')
   const env = { HOME: home, HERDR_APP_HOME: join(home, 'herdr'), HC_TERMINAL_ID: 't1' }
-  const run: Run = async args => ({
-    code: 0,
-    stdout: args[0] === 'ps' ? `${command}\n` : '',
-    stderr: '',
-  })
+  const run: Run = async (args, options) =>
+    args[0] === 'lsof'
+      ? nodeRun(args, options)
+      : { code: 0, stdout: args[0] === 'ps' ? `${command}\n` : '', stderr: '' }
   const log = () => undefined
   const before = herdrTerminal(env, 'codex', run, dir, ENDED_PID, log)
   const transcriptPath = join(home, 'rollout.jsonl')
@@ -62,9 +63,16 @@ async function endedChat(
       log,
     })
 
+  const hold = async (name: string) => {
+    await mkdir(join(home, 'thread-writer-locks'), { recursive: true })
+    const held = await open(join(home, name), 'a')
+    t.after(() => held.close())
+  }
+
   return {
     dir,
     publish,
+    hold,
     claim: (id: string, pid = process.pid) => herdrTerminal(env, 'codex', run, dir, pid, log)?.start(id),
     isPublished: () => existsSync(join(home, 'herdr', 'inbox', 'sessions', `${CHAT}.json`)),
   }
@@ -79,6 +87,41 @@ test('a chat Herdr resumed is published before its first prompt', async t => {
   assert.equal(chat.isPublished(), true)
   assert.equal((await readState(chat.dir, CHAT)).endedAt, null)
   assert.deepEqual(await readClaim(chat.dir, 't1'), { sessionId: CHAT, pid: process.pid, isEnded: false })
+})
+
+for (const command of ['codex resume --last', '/opt/bin/codex --no-daemon resume'])
+  test(`a chat "${command}" opened is published once its Codex holds it and no other open`, async t => {
+    const chat = await endedChat(t, { command })
+    await chat.publish()
+    assert.equal(chat.isPublished(), false)
+
+    await chat.hold(`rollout-2027-01-01T10-00-00-${CHAT}.jsonl`)
+    await chat.hold(`thread-writer-locks/${CHAT}.lock`)
+    await chat.publish()
+    assert.equal(chat.isPublished(), true)
+  })
+
+test('a chat stays ended when its Codex also holds another open', async t => {
+  const switched = await endedChat(t, { command: 'codex resume --last' })
+  await switched.hold(`rollout-2027-01-01T10-00-00-${CHAT}.jsonl`)
+  await switched.hold(`thread-writer-locks/${LATER_CHAT}.lock`)
+  await switched.publish()
+  assert.equal(switched.isPublished(), false)
+})
+
+test('a chat a run with no person holds open stays ended', async t => {
+  const chat = await endedChat(t, { command: 'codex exec resume --last' })
+  await chat.hold(`rollout-2027-01-01T10-00-00-${CHAT}.jsonl`)
+  await chat.publish()
+  assert.equal(chat.isPublished(), false)
+})
+
+test('a native Codex started by its name is found above a hook', async () => {
+  const ps: Record<string, string> = { '30': '20 /bin/sh', '20': '10 codex', '10': '1 -zsh' }
+  const exec: Run = async args => ({ code: 0, stdout: ps[args.at(-1) ?? ''] ?? '', stderr: '' })
+
+  assert.deepEqual(await ancestorCodex(exec, 30), { pid: 20, cli: null })
+  assert.equal(await ancestorCodex(exec, 10), null)
 })
 
 test('a chat the same Codex left for another stays ended', async t => {

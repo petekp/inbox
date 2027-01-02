@@ -64,6 +64,9 @@ export function resumedChatOf(command: string): string | null {
   return id !== undefined && CHAT_ID.test(id) ? id : null
 }
 
+/** Whether a command line is `codex resume`, which opens a saved chat for a person, whether or not it names the chat. */
+export const isResume = (command: string): boolean => subcommandOf(command)[0] === 'resume'
+
 /** Whether a command line is `codex exec resume`, which runs a saved chat with no person in it. */
 export function isExecResume(command: string): boolean {
   const [name, ...words] = subcommandOf(command)

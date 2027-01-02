@@ -4,7 +4,8 @@ import type { Run } from '../../core/domain/gh'
 import { herdrTarget } from '../../core/remote/herdr'
 import { herdrTerminal, mayReport, readClaim } from '../../node-host/herdr-terminal'
 import { isPidRunning } from '../../node-host/pid'
-import { commandOf, resumedChatOf } from './codex-command'
+import { commandOf, isResume, resumedChatOf } from './codex-command'
+import { heldChat } from './held-chat'
 import { chatReopened, lastTurnEnd } from './lost-turn'
 import { rolloutMeta } from './rollout-rows'
 import { readState, sessionStore, statePath } from './state'
@@ -20,16 +21,24 @@ type Resumed = {
   log: (text: string) => void
 }
 
+/** The chat process `codexPid` resumed: the one its command names, else the one it holds open, as after `--last`. */
+async function resumedChat(run: Run, codexPid: number): Promise<string | null> {
+  const command = await commandOf(run, codexPid)
+  if (!isResume(command)) return null
+
+  return resumedChatOf(command) ?? (await heldChat(run, codexPid))
+}
+
 /**
- * Publishes the chat `codex resume <id>` opened in this Herdr app terminal, as Herdr opens each one after a restart.
- * Codex runs SessionStart only at the chat's first prompt, so nothing else would publish it until then. Does nothing
- * once a hook of this Codex process claimed the terminal, while another chat runs in it, or for a chat the inbox never
- * saw or no person chats in.
+ * Publishes the chat `codex resume` opened in this Herdr app terminal, as Herdr opens each one after a restart. Codex
+ * runs SessionStart only at the chat's first prompt, so nothing else would publish it until then. Does nothing once a
+ * hook of this Codex process claimed the terminal, while another chat runs in it, or for a chat the inbox never saw or
+ * no person chats in.
  */
 export async function publishResumedChat({ env, run, dir, codexPid, now, onWrite, log }: Resumed): Promise<void> {
   const target = herdrTarget(env)
   if (target?.kind !== 'terminal' || codexPid === null) return
-  const id = resumedChatOf(await commandOf(run, codexPid))
+  const id = await resumedChat(run, codexPid)
   if (id === null || !existsSync(statePath(dir, id))) return
   const claim = await readClaim(dir, target.terminal)
   const isHeldByAnother = claim !== null && claim.sessionId !== id && !mayReport(claim, id, isPidRunning)
