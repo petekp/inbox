@@ -301,9 +301,11 @@ test('a collapsed row shows a title of one or two lines whole and cuts a longer 
 
 test("a row fades its title's lines past its cut as it settles from its whole title and as Undo brings it back open, and a row that settles closed keeps its title's lines, without a jump or a cut", () => {
   const { NOW, demoScreen, uiOn, withDismissedAsk } = fixtures
-  const dismissed = withLongTitle(tabBlocks(withDismissedAsk('d11', NOW), uiOn('needsYou', { selected: 'd12' })))
-  const collapsed = withLongTitle(tabBlocks(demoScreen(), uiOn('needsYou', { selected: 'd12' })))
-  const openBefore = withLongTitle(tabBlocks(demoScreen(), uiOn('needsYou', { selected: 'd11' })))
+  const movingRows = (...page: Parameters<typeof tabBlocks>) =>
+    withLongTitle(tabBlocks(...page)).filter(b => b.kind === 'row' && (b.id === 'd11' || b.id === 'd12'))
+  const dismissed = movingRows(withDismissedAsk('d11', NOW), uiOn('needsYou', { selected: 'd12' }))
+  const collapsed = movingRows(demoScreen(), uiOn('needsYou', { selected: 'd12' }))
+  const openBefore = movingRows(demoScreen(), uiOn('needsYou', { selected: 'd11' }))
   type Ends = [number | undefined, number | undefined]
   const noMove: Ends = [undefined, undefined]
   const moves: [string, Step[], number, Ends][] = [
