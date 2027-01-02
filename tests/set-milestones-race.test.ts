@@ -9,7 +9,7 @@ import { NO_PRS } from '../core/domain/status-prs'
 import { appliedStatus } from '../core/runtime/session-status'
 import { endTurn } from '../core/runtime/session-turns'
 import { askAndWriteStatus, readForStatus } from '../core/runtime/status-records'
-import type { Session } from '../types'
+import type { Session, SessionStatus } from '../types'
 import { fakeHost } from './session-fake-host'
 import { answered, call, GOAL, holding, LEFT_AT, leftBehind, phases, prompted, statusOf } from './set-milestones-world'
 import { after, MIN } from './status-helpers'
@@ -350,6 +350,18 @@ describe('an answer that read the plan before the agent removed its last open mi
 
     expect(apply(before())).toBe(3 * MIN)
     expect(apply(removed(before()))).toBeNull()
+  })
+
+  test('leaves the goal met after a late link and the answer that changes nothing after it', () => {
+    const o = statusOf(removed(answered(before(), 'DONE: s1 | finds notes\nSERVES: s1 | m2', 2 * MIN)))
+    const goalAt = o.goal?.setAt ?? null
+    const asks = new Set(['i1'])
+    const apply = (to: SessionStatus | null, lines: string, read: SessionStatus) =>
+      applyStatus(to, parsed(lines), 4 * MIN, asks, goalAt, null, NO_PRS, null, read.milestones)
+    const linked = apply(o, 'LINK: i1 | s1', statusOf(before()))
+
+    expect(linked?.goal?.metAt).toBe(3 * MIN)
+    expect(apply(linked, 'NO CHANGE', o)?.goal?.metAt).toBe(3 * MIN)
   })
 
   test('still changes the work, and what a milestone it did not touch needs', () => {

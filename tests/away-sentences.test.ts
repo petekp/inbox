@@ -264,9 +264,32 @@ describe('work finished under a goal that changed since', () => {
     test('is listed once, as the work that finished it, and never as there, while a typed goal waits and after', () => {
       const lines = 'SERVES: s1 | m2\nDONE: s1 | ready | the next install\nDONE: m2 | photos import'
       const typed = setTypedGoal(after(first(), lines, 25), 'Ship the shop', 28)
-      const answered = after(typed, 'MILESTONE: working | Theme list', 30)
-      for (const o of [typed, answered]) expect(notInYet(o).map(x => x.id)).toEqual(['s1'])
-      expect(answered.pastSteps?.map(m => m.id)).toEqual(['m1'])
+      const written = after(typed, 'MILESTONE: working | Theme list', 30)
+      const keepsIt = after(typed, 'MILESTONE: done | Photo import\nMILESTONE: working | Theme list', 30)
+      for (const o of [typed, written, keepsIt]) expect(notInYet(o).map(x => x.id)).toEqual(['s1'])
+      expect(written.pastSteps?.map(m => m.id)).toEqual(['m1'])
+    })
+
+    test('is told of when it finishes, or proves not to be there yet, while a typed goal waits', () => {
+      const finish = 'DONE: m2 | photos import | the next release'
+      const inUse = after(first(), 'DONE: m2 | photos import', 25)
+      const readAt = first().goal?.setAt ?? null
+      for (const before of [first(), inUse]) {
+        const typed = setTypedGoal(before, 'Ship the shop', 28)
+        const late = applyStatus(typed, { kind: 'ops', ops: opsOf(finish) }, 29, NO_ASKS, readAt)
+        if (late === null) throw new Error('the answer wrote no Status')
+        const written = after(late, 'MILESTONE: working | Theme list', 30)
+        for (const o of [late, written]) expect(notInYet(o).map(x => x.id)).toEqual(['m2'])
+      }
+    })
+
+    test('stays when an earlier build typed the goal', () => {
+      const typed = setTypedGoal(after(first(), 'DONE: m2 | photos import | the next release', 25), 'Ship the shop', 28)
+      const older = upgradeStatus(
+        JSON.parse(JSON.stringify({ ...typed, serves: {}, pastSteps: typed.pastSteps?.filter(m => !m.stillNeeds) })),
+      )
+      const written = after(older, 'MILESTONE: working | Theme list', 30)
+      for (const o of [older, written]) expect(o && notInYet(o).map(x => x.id)).toEqual(['m2'])
     })
   })
 

@@ -82,5 +82,8 @@ describe('work an answer saves as working with only "Not started"', () => {
     const more = after(begun, 'NEW: queued | Price sort | not started\nSERVES: s2 | Prices shown', 4 * MIN)
     const partDone = after(more, 'DONE: s1 | rows show\nSET: m1 | working | Not started', 5 * MIN)
     expect(partDone.milestones.map(m => m.status)).toEqual(['working', 'queued'])
+
+    const outside = after(waiting, 'SET: s1 | waits-on-other | not started\nSET: m1 | working | Not started', 4 * MIN)
+    expect(outside.milestones[0]?.status).not.toBe('working')
   })
 })
