@@ -1964,7 +1964,7 @@ function inPrOrder(prs, ranked = [], isOwn = () => true) {
 }
 var HTML_TAG = /<\/?(?:a|b|br|code|details|div|em|h[1-6]|hr|i|img|kbd|li|ol|p|pre|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|ul)\b[^>]*>/g;
 function readableComment(body) {
-  return body.replace(/<!--[\s\S]*?-->/g, "").replace(HTML_TAG, "").replace(/^[^\S\n]*Useful\?[^\S\n]+React[^\S\n]+with[^\S\n]+👍[^\S\n]*\/[^\S\n]*👎\.?[^\S\n]*$/gmu, "").replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, alt) => alt.replace(/\s*badge$/i, "")).trim();
+  return drawableText(body).replace(/<!--[\s\S]*?-->/g, "").replace(HTML_TAG, "").replace(/^[^\S\n]*Useful\?[^\S\n]+React[^\S\n]+with[^\S\n]+👍[^\S\n]*\/[^\S\n]*👎\.?[^\S\n]*$/gmu, "").replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, alt) => alt.replace(/\s*badge$/i, "")).trim();
 }
 function commentLine(body) {
   return readableComment(body).replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^\s*(?:#{1,6}|>)\s*/gm, "").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ");
@@ -3516,7 +3516,8 @@ var INLINE = new RegExp(
   ].join("|"),
   "g"
 );
-function parseInline(text3, outer = {}) {
+function parseInline(written, outer = {}) {
+  const text3 = drawableText(written);
   const spans = [];
   let at2 = 0;
   for (const m of text3.matchAll(INLINE)) {
@@ -3578,7 +3579,7 @@ function withBareCode(text3) {
     (code, block, span) => MARKER_CHARS.test(span ?? block ?? "") ? code : bareCode(code, block, span)
   );
 }
-function plainText(text3, takesLink = () => false) {
+function plainWords(text3, takesLink) {
   let plain = text3;
   for (; ; ) {
     const next = withBareCode(withoutMarkers(plain, takesLink));
@@ -3586,9 +3587,29 @@ function plainText(text3, takesLink = () => false) {
     plain = next;
   }
 }
+function withControls(plain, written) {
+  let text3 = "";
+  let done = 0;
+  let at2 = 0;
+  let from = 0;
+  for (const { 0: control, index } of written.matchAll(TERMINAL_CONTROL)) {
+    for (; from < index; from += 1) if (written[from] === plain[at2]) at2 += 1;
+    text3 += plain.slice(done, at2) + control;
+    done = at2;
+    from = index + control.length;
+  }
+  text3 += plain.slice(done);
+  return drawableText(text3) === plain ? text3 : plain;
+}
+function plainText(text3, takesLink = () => false) {
+  const drawn = drawableText(text3);
+  const plain = plainWords(drawn, takesLink);
+  return drawn === text3 ? plain : withControls(plain, text3);
+}
 function stepText(step) {
-  const [link2] = step.trim().matchAll(LINK);
-  return link2?.[2] !== void 0 && link2[0] === step.trim() ? link2[2] : step;
+  const written = drawableText(step).trim();
+  const [link2] = written.matchAll(LINK);
+  return link2?.[2] !== void 0 && link2[0] === written ? link2[2] : step;
 }
 function unescaped(text3) {
   return text3.replace(/\\u\{([\da-f]{1,6})\}|\\u([\da-f]{4})/gi, (escape, point, unit) => {
@@ -3971,8 +3992,11 @@ function cameBackAt(absence, looks) {
   return onReturn.length === 0 ? null : Math.min(...onReturn);
 }
 var isHourPast = (call, now) => now - call.askedAt >= AWAY_CALL_EVERY_MS;
-function isReturnCallLeft(call, cameAt, now) {
+function isReturnCallLeft(note, cameAt, now) {
+  const call = note?.call ?? null;
   if (cameAt === null || call === null) return cameAt !== null;
+  const isWorkMissed = (note?.held ?? note?.answer)?.missesFrom !== void 0;
+  if (isWorkMissed && !call.isOnReturn) return true;
   return call.askedAt < cameAt && (!call.isOnReturn || call.outcome === "answered" && isHourPast(call, now));
 }
 var hasAwayCallFailed = (note, now) => note?.call != null && note.call.outcome !== "answered" && !isAwayCallRunning(note, now);
@@ -6088,7 +6112,9 @@ function isSentence(v) {
 }
 function isWorkRead(v) {
   const work = fieldsOf2(v);
-  return work !== null && typeof work.name === "string" && isKeyOf(work.state, WORK_STATES);
+  if (work === null) return false;
+  const areTextsKnown = [work.id, work.facts].every((x) => x === void 0 || typeof x === "string");
+  return typeof work.name === "string" && isKeyOf(work.state, WORK_STATES) && areTextsKnown;
 }
 function isCall(v) {
   const call = fieldsOf2(v);
@@ -12486,7 +12512,7 @@ function toldOf(o, absence, now) {
   const hasFailed = hasAwayCallFailed(note, now);
   if (absence.read !== null) return hasFailed ? titled(FAILED_TEXT) : readOf(newest2);
   const cameAt = cameBackAt(absence, o.look ? [o.look.startedAt] : []);
-  const isCallLeft = isReturnCallLeft(note?.call ?? null, cameAt, now);
+  const isCallLeft = isReturnCallLeft(note, cameAt, now);
   const isCallComing = isCallLeft && now - (cameAt ?? now) < AWAY_CALL_LIMIT_MS;
   if (isCallComing) return titled(SUMMING_UP_TEXT);
   return isCallLeft || hasFailed ? titled(FAILED_TEXT) : readOf(newest2);
