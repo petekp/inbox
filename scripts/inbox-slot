@@ -8,9 +8,11 @@
   inbox-slot vm stop [--vm NAME] [--holder LABEL] [--on MAC]
   inbox-slot status
 
-One rule decides who gets the slot: it is free, or its holder's tracked process
-has exited. The terminal never decides it, so two jobs from one terminal
-exclude each other.
+The slot is free when nobody holds it, or when its holder's tracked process has
+exited. The terminal never decides it, so two jobs from one terminal exclude
+each other. Jobs that wait get the slot in the order they asked. A waiting job
+loses its place when its own process exits or is suspended, as with ctrl-z. One
+that resumes goes to the end.
 
 run takes the slot, runs the command and releases the slot when the command
 exits for any reason. It tracks its own process, and releases only that hold.
@@ -18,19 +20,26 @@ Prefer it: inbox-slot run -- ./scripts/check.sh
 
 take waits until the slot is free, then records the holder: its terminal
 (HC_TERMINAL_ID, when set), the process to track, what the slot is for and the
-time. --no-wait fails at once, exit 1, naming the holder. Taking again with the
-pid that already holds it succeeds. --pid is required: pass a process that lives
-as long as the job. The caller's own shell would end with the call and release
-the slot at once.
+time. --no-wait fails at once, exit 1, when the slot is held or other jobs wait
+for it. Taking again with the pid that already holds it succeeds. --pid is
+required: pass a process that lives as long as the job. The caller's own shell
+would end with the call and release the slot at once.
+
+A job that waits prints who holds the slot and how many jobs wait before it, and
+prints one more line each time either changes.
+
+A copy of this script from before the queue still excludes the others, and they
+exclude it. It looks for a free slot without a place in the queue, so it can go
+before jobs that wait, and no count includes it.
 
 The slot is for jobs such as check.sh. The VM has its own place, kept by the
 vm-slot script: one VM per Mac, and a hold ends after 2 hours unless it is
 renewed. So check.sh and the VM do not exclude each other.
 
 vm start runs `vm-slot take NAME --holder LABEL` for the VM (default inbox-ui),
-and passes --on and --no-wait through. vm-slot boots the VM with no window,
-waits for the guest, and prints the Mac, tart's pid, the log and how to reach
-the guest. The log, which holds the VNC address, is vm-slot-NAME.log in
+and passes --on and --no-wait through. --on takes the Macs vm-slot knows.
+vm-slot boots the VM with no window, waits for the guest, and prints the Mac,
+tart's pid, the log and how to reach the guest. The log, which holds the VNC address, is vm-slot-NAME.log in
 $FLEET_STATE_DIR on that Mac. A person signs in through VNC or Screen Sharing.
 Run it from the session's own Mac, never inside ssh to the M2: from there
 vm-slot cannot reach the M4 Max.
@@ -46,21 +55,24 @@ over SSH.
 release clears a hold made by take: the one recorded for your terminal, or for
 --pid. It never clears a hold made by run, which clears itself.
 
-status prints the slot's holder, by terminal or pid, and how long it has held
-the slot. It changes nothing. It does not see the VM: vm-slot's status command does.
+status prints the slot's holder, by terminal or pid, how long it has held the
+slot, and the jobs that wait, in order. It changes nothing. It does not see the
+VM: vm-slot's status command does.
 
 When the holder's terminal is the caller's own, the waiting, refusal and status
 messages say so. For a take hold they name `inbox-slot release`. For a run hold
 they say the slot frees when that command exits.
 
 The record is inbox-slot.json in $FLEET_STATE_DIR, which defaults to
-~/.local/state/fleet.
+~/.local/state/fleet. The queue is inbox-slot-queue.json beside it.
 
-Exit status: 0 done, 1 the slot is held or the hold is not yours, 2 the command
-could not run, or vm-slot could not run. run exits with the command's own status.
+Exit status: 0 done, 1 the slot is not free for you or the hold is not yours, 2
+the command could not run, or vm-slot could not run. run exits with the
+command's own status.
 """
 import argparse
 import fcntl
+import itertools
 import json
 import os
 import shutil
@@ -71,6 +83,7 @@ from contextlib import contextmanager
 
 STATE_DIR = os.environ.get("FLEET_STATE_DIR") or os.path.expanduser("~/.local/state/fleet")
 SLOT_FILE = os.path.join(STATE_DIR, "inbox-slot.json")
+QUEUE_FILE = os.path.join(STATE_DIR, "inbox-slot-queue.json")
 POLL_SECONDS = 2
 
 
@@ -82,10 +95,26 @@ class BadPid(Refused):
     """The command was wrong, not the slot: exit 2."""
 
 
+def processes(pids):
+    """Each process that has not exited, by pid: whether it is suspended, and its start time as ps prints it."""
+    if not pids:
+        return {}
+    done = subprocess.run(
+        ["ps", "-o", "pid=,stat=,lstart=", "-p", ",".join(map(str, pids))], capture_output=True, text=True
+    )
+    found = {}
+    for line in done.stdout.splitlines():
+        pid, state, *started = line.split()
+        has_exited = state.startswith("Z")
+        if not has_exited:
+            found[int(pid)] = (state.startswith("T"), " ".join(started))
+    return found
+
+
 def process_start(pid):
     """The process's start time as ps prints it, or None when it has exited."""
-    done = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True)
-    return " ".join(done.stdout.split()) if done.returncode == 0 and done.stdout.strip() else None
+    _, started = processes([pid]).get(pid, (False, None))
+    return started
 
 
 def age(since):
@@ -103,41 +132,60 @@ def locked():
         yield
 
 
+def read(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (FileNotFoundError, ValueError):
+        return None
+
+
+def write(path, value):
+    if value is None:
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        return
+    temporary = path + ".tmp"
+    with open(temporary, "w") as f:
+        json.dump(value, f, indent=1)
+    os.replace(temporary, path)
+
+
 def holder():
     """The record of the current holder, or None when the slot is free or the holder's process has exited."""
-    try:
-        with open(SLOT_FILE) as f:
-            record = json.load(f)
-    except (FileNotFoundError, ValueError):
+    record = read(SLOT_FILE)
+    if record is None:
         return None
     started = process_start(record["pid"])
     return record if started is not None and started == record["pid_started"] else None
 
 
-def write(record):
-    if record is None:
-        try:
-            os.remove(SLOT_FILE)
-        except FileNotFoundError:
-            pass
-        return
-    temporary = SLOT_FILE + ".tmp"
-    with open(temporary, "w") as f:
-        json.dump(record, f, indent=1)
-    os.replace(temporary, SLOT_FILE)
+def queue():
+    """The jobs that wait for the slot, first in line first. Each is the inbox-slot process that waits, not the one it tracks."""
+    waiting = read(QUEUE_FILE) or []
+    alive = processes([job["pid"] for job in waiting])
+    return [job for job in waiting if alive.get(job["pid"]) == (False, job["pid_started"])]
 
 
-def describe(record):
+def who(record):
     terminal = record["terminal"]
     # inbox-slot before vm-slot wrote a "holder" label, and a checkout on that version can still hold the slot.
     label = record.get("holder")
     if label and terminal:
-        who = f"{label} (terminal {terminal})"
-    elif terminal:
-        who = f"terminal {terminal}"
-    else:
-        who = label or f"pid {record['pid']}"
-    return f"{who} for {record['purpose']}, held for {age(record['taken_at'])}, tracking pid {record['pid']}"
+        return f"{label} (terminal {terminal})"
+    if terminal:
+        return f"terminal {terminal}"
+    return label or f"pid {record['pid']}"
+
+
+def describe(record):
+    return f"{who(record)} for {record['purpose']}, held for {age(record['taken_at'])}, tracking pid {record['pid']}"
+
+
+def jobs_wait(count):
+    return "1 job waits" if count == 1 else f"{count} jobs wait"
 
 
 def held_by_this_terminal(record):
@@ -149,33 +197,58 @@ def own_hold_note(record):
     if not held_by_this_terminal(record):
         return ""
     if record["kind"] == "take":
-        return f"\nThis terminal holds it. If the {record['purpose']} job is done, run ./scripts/inbox-slot release."
-    return "\nThis terminal holds it, with an earlier inbox-slot run that is still going. The slot frees when that command exits."
+        return f" This terminal holds it. If the {record['purpose']} job is done, run ./scripts/inbox-slot release."
+    return " This terminal holds it, with an earlier inbox-slot run that is still going. The slot frees when that command exits."
+
+
+def waiting_line(current, ahead):
+    place = f"{jobs_wait(len(ahead))} before this one." if ahead else "This job is next."
+    if current is None:
+        return f"waiting for the slot, which is free for {who(ahead[0])} for {ahead[0]['purpose']}. {place}"
+    return f"waiting for the slot, held by {describe(current)}. {place}{own_hold_note(current)}"
 
 
 def take(purpose, pid, wait, kind):
-    """Wait for the slot, then record the hold."""
-    if not process_start(pid):
-        raise Refused(f"process {pid} is not running")
-    announced = False
+    """Wait for the slot, in the order jobs asked, then record the hold."""
+    terminal = os.environ.get("HC_TERMINAL_ID")
+    me = {
+        "terminal": terminal, "purpose": purpose, "pid": os.getpid(),
+        "pid_started": process_start(os.getpid()), "asked_at": time.time(),
+    }
+    printed = last_seen = None
     while True:
+        pid_started = process_start(pid)
+        if pid_started is None:
+            raise Refused(f"process {pid} is not running")
         with locked():
             current = holder()
-            if current is None or current["pid"] == pid:
-                write({
-                    "terminal": os.environ.get("HC_TERMINAL_ID"),
-                    "purpose": purpose, "pid": pid, "kind": kind,
-                    "pid_started": process_start(pid),
+            waiting = queue()
+            ahead = list(itertools.takewhile(lambda job: job["pid"] != me["pid"], waiting))
+            holds_already = current is not None and current["pid"] == pid
+            is_my_turn = current is None and not ahead
+            if holds_already or is_my_turn:
+                write(QUEUE_FILE, [job for job in waiting if job["pid"] != me["pid"]] or None)
+                write(SLOT_FILE, {
+                    "terminal": terminal, "purpose": purpose, "pid": pid, "kind": kind,
+                    "pid_started": pid_started,
                     "taken_at": current["taken_at"] if current else time.time(),
                 })
-                print(f"took the slot for {purpose}")
-                return pid
+                break
+            if wait:
+                write(QUEUE_FILE, waiting if len(ahead) < len(waiting) else [*waiting, me])
+        if not wait and current is None:
+            raise Refused(f"the slot is free, but {jobs_wait(len(ahead))} for it, first {who(ahead[0])} for {ahead[0]['purpose']}")
         if not wait:
-            raise Refused(f"the slot is held by {describe(current)}{own_hold_note(current)}")
-        if not announced:
-            print(f"waiting for the slot, held by {describe(current)}{own_hold_note(current)}", file=sys.stderr, flush=True)
-            announced = True
+            raise Refused(f"the slot is held by {describe(current)}.{own_hold_note(current)}")
+        seen = (current and (current["pid"], current["pid_started"]), len(ahead))
+        # The first in line takes a free slot at its next look, so a free slot is news only when it stays free.
+        is_passing = current is None and seen != last_seen
+        if seen != printed and not is_passing:
+            print(waiting_line(current, ahead), file=sys.stderr, flush=True)
+            printed = seen
+        last_seen = seen
         time.sleep(POLL_SECONDS)
+    print(f"took the slot for {purpose}", flush=True)
 
 
 def release(pid):
@@ -183,7 +256,7 @@ def release(pid):
     with locked():
         current = holder()
         if current is None:
-            write(None)
+            write(SLOT_FILE, None)
             print("the slot is free")
             return
         if not terminal and pid is None:
@@ -191,7 +264,7 @@ def release(pid):
         is_mine = (pid is not None and current["pid"] == pid) or (pid is None and current["terminal"] == terminal)
         if current["kind"] != "take" or not is_mine:
             raise Refused(f"the slot is held by {describe(current)}, and no take of yours made that hold")
-        write(None)
+        write(SLOT_FILE, None)
         print("released the slot")
 
 
@@ -223,7 +296,17 @@ def run_command(args):
         with locked():
             current = holder()
             if current and current["pid"] == me:
-                write(None)
+                write(SLOT_FILE, None)
+
+
+def print_status():
+    current = holder()
+    print(f"the slot is held by {describe(current)}.{own_hold_note(current)}" if current else "the slot is free")
+    waiting = queue()
+    if waiting:
+        print(f"{jobs_wait(len(waiting))} for it{', in this order' if len(waiting) > 1 else ''}:")
+    for place, job in enumerate(waiting, start=1):
+        print(f"  {place}. {who(job)} for {job['purpose']}, waiting for {age(job['asked_at'])}, pid {job['pid']}")
 
 
 def main():
@@ -232,7 +315,7 @@ def main():
     for name in ("run", "take"):
         p = sub.add_parser(name)
         p.add_argument("--for", dest="purpose", default="a heavy job", help="what the slot is for, such as check.sh or vm")
-        p.add_argument("--no-wait", action="store_true", help="fail at once when the slot is held")
+        p.add_argument("--no-wait", action="store_true", help="fail at once when the slot is held or other jobs wait for it")
         if name == "take":
             p.add_argument("--pid", type=int, required=True, help="the process to track; it must live as long as the job")
     sub.choices["run"].add_argument("command", nargs=argparse.REMAINDER, help="after --, the command to run")
@@ -248,7 +331,7 @@ def main():
     stop.add_argument("--vm", default="inbox-ui", help="the VM to stop")
     stop.add_argument("--holder", help="the label the VM was taken with")
     for p in (start, stop):
-        p.add_argument("--on", choices=("m4max", "m2"), help="use only this Mac")
+        p.add_argument("--on", metavar="MAC", help="use only this Mac, by its name in vm-slot")
     args = parser.parse_args()
     try:
         if args.command_name == "run":
@@ -264,8 +347,7 @@ def main():
         elif args.command_name == "release":
             release(args.pid)
         else:
-            current = holder()
-            print(f"the slot is held by {describe(current)}{own_hold_note(current)}" if current else "the slot is free")
+            print_status()
         return 0
     except Refused as refusal:
         print(f"refused: {refusal}", file=sys.stderr)
