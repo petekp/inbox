@@ -6,6 +6,9 @@ import type { PaneRowKeys } from './pane-row-keys'
 import { isSteppedIn, isSupportingPart, openNoteLine } from '../../core/view/row-parts'
 import type { Connector, RowPart } from '../../core/view/row-parts'
 import type { RowView } from '../../core/view/rows'
+import { pointBlocks, pointGapRows, pointTopPt } from '../../core/view/point-lines'
+import { cellWidth } from '../../core/domain/text'
+import { desktopPad } from './pane-sizes'
 import type { TreePos } from './terminal-text'
 
 export type AskEntry = {
@@ -28,6 +31,9 @@ export type AskEntry = {
   pos: TreePos | null
   /** The line's text, empty where it draws buttons. */
   rest: string
+  /** The least space above it and under it in a Box's units, where the gaps between two parts leave less. */
+  minAbove?: number
+  minBelow?: number
   /** An answer, drawn as its button. */
   option?: KeyAction
   /** The answers side by side, or one line of a task's steps and results, drawn as their buttons on one line. */
@@ -48,7 +54,7 @@ export type AskEntry = {
  * characters, and `paneDesktopCard` with hairlines.
  */
 export function paneAskTree(
-  { Box, Text, pal, space }: Pick<PaneBase, 'Box' | 'Text' | 'pal' | 'space'>,
+  { look, isInline, Box, Text, pal, space }: Pick<PaneBase, 'look' | 'isInline' | 'Box' | 'Text' | 'pal' | 'space'>,
   { branch }: Pick<PaneRowLines, 'branch'>,
   keyedButton: (rowId: string, isFollowUp?: boolean, width?: number) => (action: KeyAction) => JSX.Element,
   { answersFit, resultLines }: Pick<PaneRowKeys, 'answersFit' | 'resultLines'>,
@@ -99,6 +105,21 @@ export function paneAskTree(
 
     return answerRow && answersFit(options, width) ? sideBySide(options, answerRow.recLine) : stacked(options)
   }
+  /** A question's points in `width`, or the pull requests of a merge order, an entry to each. */
+  const pointEntries = (view: RowView, width: number): AskEntry[] => {
+    const blocks = pointBlocks(view)
+    const gapRows = pointGapRows(blocks.map(block => Math.ceil(cellWidth(block) / width)))
+
+    return blocks.map((rest, n) => ({
+      key: n === 0 ? 'points' : `points-${n}`,
+      part: 'detail',
+      pos: null,
+      rest,
+      minAbove: look === 'desktop' ? desktopPad(pointTopPt(blocks.length)) : (gapRows[n] ?? 0),
+      // An inline pane draws no blank row above the buttons, which would read as the last point's.
+      minBelow: isInline && n === blocks.length - 1 ? (gapRows[0] ?? 0) : 0,
+    }))
+  }
   /**
    * An open row's lines, its answers in `width`, points on desktop and cells in the terminal. `under` is what the
    * connector passes or leads to under the answers. A row with no connector has only its lines of text.
@@ -115,7 +136,7 @@ export function paneAskTree(
       ...(view.commandLine ? [{ key: 'command', part: 'command' as const, pos: null, rest: view.commandLine }] : []),
       ...(holdsUp ? [{ key: 'holds-up', part: 'holdsUp' as const, pos: null, rest: holdsUp }] : []),
       ...(view.contextLine ? [{ key: 'context', part: 'context' as const, pos: null, rest: view.contextLine }] : []),
-      ...(view.pointLines ? [{ key: 'points', part: 'detail' as const, pos: null, rest: view.pointLines }] : []),
+      ...pointEntries(view, width),
     ]
     if (actions.connector === null) return texts
     const onTrunk = [...branchesOf(actions, width), ...under]
@@ -151,7 +172,7 @@ export function paneAskTree(
       <Box flexDirection="column">
         {entries.map((e, n) => {
           const above = entries[n - 1]
-          const spaceAbove = partSpace(above?.part ?? top, e.part)
+          const spaceAbove = Math.max(e.minAbove ?? 0, partSpace(above?.part ?? top, e.part))
           const isTrunkAbove = above !== undefined && above.pos !== null && e.pos !== null
 
           return (
@@ -161,6 +182,7 @@ export function paneAskTree(
               position="relative"
               overflow="hidden"
               {...(isTrunkAbove ? { paddingTop: spaceAbove } : { marginTop: spaceAbove })}
+              {...(e.minBelow ? { marginBottom: e.minBelow } : {})}
             >
               {e.pos
                 ? branch(e.pos, isTrunkAbove ? spaceAbove : 0, 0, pal.selectionLine ?? pal.line, 0, `tree-${e.key}`)
