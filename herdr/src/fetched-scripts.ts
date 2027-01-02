@@ -35,7 +35,7 @@ open(my $held, "<", shift) or exit 1;
 alarm ${LOCK_SECONDS}; flock($held, LOCK_EX) or exit 1; alarm 0;
 exec @ARGV;`
 
-/** The exit code when another press placed other files in the copy since this press asked for them. */
+/** The exit code when another press changed the copy since this press asked for its files. */
 export const OVERTAKEN_CODE = 9
 
 /** Makes a folder in the folder $1 whose date says when a press began to ask for a file, and prints its path. */
@@ -70,16 +70,19 @@ done
 rm -f "$all"`
 
 /**
- * Moves the files named after $4 that the fetch's folder $1 holds into the copy's folder $2, for reading only, each in place
+ * Moves the files named after $6 that the fetch's folder $1 holds into the copy's folder $2, for reading only, each in place
  * of a file or folder in its way. Drops the copy's files that are not named, and saves the states $3. With $4 set, macOS
- * treats each as a download, so it asks before anything in it runs. Places nothing when another press saved other states
- * after the folder $5 was made.
+ * treats each as a download, so it asks before anything in it runs. When another press saved other states after the
+ * folder $5 was made, the Perl $6 adds them to $3 and both presses' files stay. Places nothing when the two have one file
+ * in two states, or when a file this press did not fetch is gone from the copy.
  */
 const PLACE = `${NUMBER_OF}
-umask 077; from=$1; copy=$2; states=$3; download=$4; asked=$5; keep=; shift 5
+umask 077; from=$1; copy=$2; states=$3; download=$4; asked=$5; joined=$6; keep=; shift 6
 if [ -n "$(find "$copy/states.json" -newer "$asked" 2>/dev/null)" ]; then
-  [ "$(cat "$copy/states.json")" = "$states" ] || exit ${OVERTAKEN_CODE}
-fi
+  if [ "$(cat "$copy/states.json")" = "$states" ]; then joined=
+  else states=$(/usr/bin/perl -e "$joined" "$copy/states.json" "$states") || exit ${OVERTAKEN_CODE}; fi
+else joined=; fi
+for name in "$@"; do [ -e "$from/files/$name" ] || [ -e "$copy/files/$name" ] || exit ${OVERTAKEN_CODE}; done
 for name in "$@"; do
   file=$from/files/$name; to=$copy/files/$name
   if [ -e "$file" ]; then
@@ -92,29 +95,43 @@ for name in "$@"; do
   number=$(number_of "$to"); [ -n "$number" ] || exit 1
   keep="$keep ! -inum $number"
 done
-find "$copy/files" -type f $keep -delete || exit 1
+[ -n "$joined" ] || find "$copy/files" -type f $keep -delete || exit 1
 printf %s "$states" > "$from/states.json" && mv -f "$from/states.json" "$copy/states.json"`
 
+/** Joins the states in the file $1 with the states $2, and fails when one file has two states. */
+const JOINED = `use JSON::PP;
+open(my $file, "<:raw", shift) or exit 1;
+local $/; my $saved = decode_json(<$file>); my $states = decode_json(shift);
+for my $name (keys %$states) {
+  exit 1 if exists $saved->{$name} && $saved->{$name} ne $states->{$name};
+  $saved->{$name} = $states->{$name};
+}
+print encode_json($saved);`
+
 const LONGEST_NAME_BYTES = 900
+/** The bytes of each character JavaScript counts as a space. */
+const SPACE =
+  '\\s|\\xc2\\xa0|\\xe1\\x9a\\x80|\\xe2\\x80[\\x80-\\x8a\\xa8\\xa9\\xaf]|\\xe2\\x81\\x9f|\\xe3\\x80\\x80|\\xef\\xbb\\xbf'
 /**
- * Prints each text in the page or style file $1 that may name a file beside it, one a line: back to a quote or bracket, and
- * back to a space or sign. Each text counts once. Leaves out the first $3 and stops after $4 more.
+ * Prints what the page or style file $1 writes before each file ending, from the byte $3 on, one a line: back to a quote
+ * or bracket, and back to a space or sign. Stops after $4 endings, and last prints the byte to go on from, or 0 at the end.
  */
-const NAMES = `my ($path, $endings, $skipped, $most) = @ARGV;
-open(my $file, "<:raw", $path) or exit 1;
+const NAMES = `my ($path, $endings, $at, $most) = @ARGV;
+open(my $file, "<:raw", $path) or exit ${OVERTAKEN_CODE};
 local $/; my $text = <$file>; $text =~ s/&amp;/&/g;
-my %seen; my $found = 0;
-while ($text =~ /\\.(?:$endings)(?=[\\s"\\x27\\x60()<>,;?#\\\\]|\\z)/gi) {
-  my $end = $+[0]; my $start = $end > ${LONGEST_NAME_BYTES} ? $end - ${LONGEST_NAME_BYTES} : 0;
+my %seen; my $found = 0; my $next = 0; pos($text) = $at;
+while ($text =~ /\\.(?:$endings)(?=${SPACE}|["\\x27\\x60()<>,;?#\\\\]|\\z)/gi) {
+  if ($found++ == $most) { $next = $at; last }
+  my $end = $at = $+[0]; my $start = $end > ${LONGEST_NAME_BYTES} ? $end - ${LONGEST_NAME_BYTES} : 0;
   my $quoted = substr($text, $start, $end - $start);
-  $quoted =~ s/.*["\\x27\\x60()<>\\n]//s; $quoted =~ s/^\\s+//;
-  my ($bare) = $quoted =~ /([^\\s=,;\\\\]*)\\z/;
+  $quoted =~ s/.*["\\x27\\x60()<>\\n]//s; $quoted =~ s/^(?:${SPACE})+//;
+  my $bare = $quoted; $bare =~ s/.*(?:${SPACE}|[=,;\\\\])//s;
   for my $name ($quoted, $bare) {
-    next if $name =~ /^(?:[a-z][a-z0-9+.-]*:|\\/)/i || $seen{$name}++ || $found++ < $skipped;
+    next if $name =~ /^(?:[a-z][a-z0-9+.-]*:|\\/)/i || $seen{$name}++;
     print $name, "\\n";
-    exit 0 if $found >= $skipped + $most;
   }
-}`
+}
+print $next, "\\n";`
 
 /** Prints where the comparison data of the page $1 starts, in bytes, and the data. Prints nothing for any other page. */
 const COMPARISON = `my ($path, $marker, $most) = @ARGV;
@@ -153,9 +170,13 @@ export const placeArgv = (
   states: string,
   isDownload: boolean,
   names: readonly string[],
-) => alone(copy.folder, script(PLACE, [copy.fresh, copy.folder, states, isDownload ? 'yes' : '', copy.asked, ...names]))
-export const namesArgv = (path: string, skipped: number, most: number) =>
-  perl(NAMES, [path, BESIDE_ENDINGS.join('|'), skipped, most])
+) =>
+  alone(
+    copy.folder,
+    script(PLACE, [copy.fresh, copy.folder, states, isDownload ? 'yes' : '', copy.asked, JOINED, ...names]),
+  )
+export const namesArgv = (path: string, at: number, most: number) =>
+  perl(NAMES, [path, BESIDE_ENDINGS.join('|'), at, most])
 export const comparisonArgv = (path: string) => perl(COMPARISON, [path, COMPARISON_MARKER, 2 * MOST_COMPARISON_BYTES])
 /** Redraws the page `page` of the copy in `folder`, whose files are in `states`. */
 export const redrawArgv = (

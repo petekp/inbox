@@ -41,9 +41,9 @@ const MOST_PRESS_FILES = 200
 /** How many names one call asks the machine for, and how long they may be together, since a command may only be so long. */
 const MOST_ASKED = 500
 const MOST_ASKED_CHARS = 30_000
-/** How many names the look reads at once, which holds up its draws. */
-const MOST_READ = 250
-/** How often a press fetches, when each time another press saved a newer copy first. */
+/** How many names the look reads at once, each in two forms, since reading them holds up its draws. */
+const MOST_READ = 125
+/** How often a press fetches, when each time the file or its copy changed meanwhile. */
 const MOST_TRIES = 3
 const PART_MS = 30_000
 const FIND_MS = 15_000
@@ -71,10 +71,14 @@ export type Wanted = {
 }
 
 /**
- * A press being fetched, the bytes and files it may still bring, and the names it may still read. `lacks` says whether
- * files that its page loads are left out.
+ * A press being fetched, and the bytes and files it may still bring. `lacks` says whether files that its page loads are
+ * left out. `copies` has the copy of each file it fetches, which two previews may share.
  */
-type Press = Wanted & { room: { bytes: number; files: number; names: number }; lacks: LocalPart['lacks'] }
+type Press = Wanted & {
+  room: { bytes: number; files: number }
+  lacks: LocalPart['lacks']
+  copies: Map<string, Promise<Copied>>
+}
 
 /** The copy on this computer, by its full path, and the files it lacks, or why there is none. */
 export type Fetched = { path: string; lacks?: LocalPart['lacks'] } | { why: string }
@@ -89,7 +93,7 @@ class NotFetched extends Error {
   }
 }
 
-/** Another press saved a newer copy since this one asked for the file. */
+/** The file, or its copy here, changed since this press asked for it. */
 class Overtaken extends Error {}
 
 /** A copy being brought up to date: its folder, this fetch's folder in it, the folder that dates it, and the files of each. */
@@ -144,10 +148,10 @@ export class FetchedFiles {
     }
   }
 
-  /** Brings the file as it is now, or gives null when another press saved a newer copy meanwhile. */
+  /** Brings the file as it is now, or gives null when it or its copy changed meanwhile. */
   private async fetchOnce(asked: Wanted): Promise<Fetched | null> {
-    const room = { bytes: MOST_PRESS_BYTES, files: MOST_PRESS_FILES, names: MOST_NAMES }
-    const wanted: Press = { ...asked, room, lacks: undefined }
+    const room = { bytes: MOST_PRESS_BYTES, files: MOST_PRESS_FILES }
+    const wanted: Press = { ...asked, room, lacks: undefined, copies: new Map() }
     try {
       const copied = await this.copied(wanted, wanted.path)
       const { comparison } = copied
@@ -180,16 +184,25 @@ export class FetchedFiles {
   private async copied(wanted: Press, path: string, store = this.store()): Promise<Copied> {
     const asked = (await this.done(askedArgv(this.store()))).trim()
     try {
-      return await this.copiedSince(asked, wanted, path, store)
+      const found = await this.find(wanted, path)
+      const from = [wanted.machine, found.folder.path, found.name].join('\n')
+      const key = `${store}\n${from}`
+      const copied = wanted.copies.get(key) ?? this.copiedSince(asked, wanted, found, { store, from })
+      wanted.copies.set(key, copied)
+
+      return await copied
     } finally {
       await this.run(dropArgv(asked))
     }
   }
 
-  /** What `copied` gives, for a press that the folder `asked` dates. */
-  private async copiedSince(asked: string, wanted: Press, path: string, store: string): Promise<Copied> {
-    const found = await this.find(wanted, path)
-    const from = [wanted.machine, found.folder.path, found.name].join('\n')
+  /** Brings `found` into the copy in `store` of what `from` names, for a press that the folder `asked` dates. */
+  private async copiedSince(
+    asked: string,
+    wanted: Press,
+    found: Found,
+    { store, from }: { store: string; from: string },
+  ): Promise<Copied> {
     if (!takesRoom(wanted, found)) throw new NotFetched('it is more than one press fetches')
     const copy = { ...(await this.started(store, from)), asked }
     try {
@@ -209,7 +222,7 @@ export class FetchedFiles {
   }
 
   /** What the machine has at `path`, or why it is not fetched. */
-  private async find(wanted: Wanted, path: string): Promise<Found> {
+  private async find(wanted: Press, path: string): Promise<Found> {
     const { machine } = wanted
     const printed = recordOf(await this.ask(wanted, FIND_AGENT_FILE, [path, wanted.projectFolder ?? '']))
     const { kind, refused, folder, number } = printed
@@ -227,10 +240,12 @@ export class FetchedFiles {
     if (file === null || !isPlainName(file.name) || !isText(folder) || !isText(number)) throw this.unread(machine)
     const isProgram = kind !== 'file' || isProgramType(file.name)
     if (isProgram) throw new NotFetched(`it is a program on ${machine}, at ${at}`)
-    if (file.size > MOST_FILE_BYTES)
+    if (file.size > MOST_FILE_BYTES) {
+      wanted.lacks = 'some'
       throw new NotFetched(
         `it is ${megabytes(file.size)}, and Inbox fetches files up to ${megabytes(MOST_FILE_BYTES)}. It is on ${machine} at ${at}`,
       )
+    }
 
     return { ...file, folder: { path: folder, number } }
   }
@@ -298,7 +313,7 @@ export class FetchedFiles {
     const args = [folder.path, folder.number, JSON.stringify(pieces)]
     const argv = fetchArgv(machine, PART_MS / 1000, all, READ_PARTS, args)
     const { code, stdout } = await this.io.run(argv, { cwd: '/', timeoutMs: PART_MS + 5_000 })
-    if (code === CHANGED_CODE) throw new NotFetched('it changed while Inbox fetched it')
+    if (code === CHANGED_CODE) throw new Overtaken()
     const isWhole = code === 0 && Number(stdout.trim()) === bytes
     if (!isWhole) throw new NotFetched(`the connection to ${machine} stopped before all of it came`, true)
   }
@@ -317,7 +332,7 @@ export class FetchedFiles {
   /**
    * The files at or under `folder` that the copy's files `sources` name, while they fit. Adds each name to `seen`, and
    * skips those already there. Stops once a file is left out for want of room for another, so a page that names thousands
-   * opens without asking for each, and at the most names a press reads.
+   * opens without asking for each, and at the most names read from one file.
    */
   private async besideFiles(
     wanted: Press,
@@ -337,14 +352,11 @@ export class FetchedFiles {
       dueChars = 0
     }
     for (const source of sources) {
-      for (let start = 0, isAllRead = false; !isAllRead; start += MOST_READ) {
+      let at = 0
+      for (let read = 0; read < MOST_NAMES; read += MOST_READ) {
         const isFull = room.files === 0 && wanted.lacks === 'some'
         if (isFull) return files
-        if (room.names < MOST_READ) wanted.lacks ??= 'maybe'
-        if (room.names < MOST_READ) break
-        const written = await this.namesIn(copy, source, start)
-        room.names -= written.length
-        isAllRead = written.length < MOST_READ
+        const { written, next } = await this.namesIn(copy, source, at)
         for (const name of besideNames(written, source)) {
           if (seen.has(name)) continue
           seen.add(name)
@@ -352,7 +364,10 @@ export class FetchedFiles {
           due.push(name)
           dueChars += name.length
         }
+        at = next
+        if (at === 0) break
       }
+      if (at > 0) wanted.lacks ??= 'maybe'
     }
     if (due.length > 0) await askForDue()
 
@@ -371,11 +386,12 @@ export class FetchedFiles {
     })
   }
 
-  /** The names of files written in the copy's file `source`, the next `MOST_READ` from `start`. */
-  private async namesIn(copy: Copy, source: string, start: number): Promise<string[]> {
-    const printed = await this.done(namesArgv(this.localPath(copy, source), start, MOST_READ))
+  /** The next `MOST_READ` names of files written in the copy's file `source` from `at`, and where to go on, or 0. */
+  private async namesIn(copy: Copy, source: string, at: number): Promise<{ written: string[]; next: number }> {
+    const printed = await this.done(namesArgv(this.localPath(copy, source), at, MOST_READ))
+    const written = printed.trimEnd().split('\n')
 
-    return printed.split('\n').slice(0, -1)
+    return { next: Number(written.pop()), written }
   }
 
   /** The comparison the page at `path` holds, and where its data starts, or null for any other page. */

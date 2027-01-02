@@ -318,6 +318,48 @@ test('a previews page shows the copies of the previews its question recorded, an
     expect([named(name)?.preview, named(name)?.elsewhere]).toEqual([undefined, path])
 })
 
+const previewsPage = (optionPreviews: Record<string, string>) => {
+  const item = demoSession(NOW, AGENT).ledger.items.find(i => i.kind === 'question')
+  if (!item) throw new Error('the demo has no question')
+  const options = Object.keys(optionPreviews)
+  const template = '<plaintext id="compare-data" hidden>'
+  return putThere(
+    'state/previews.html',
+    previewPageText(template, { ...item, points: undefined, options, optionPreviews }),
+  )
+}
+
+test('a preview that changes while one press fetches it stays the newer copy that another press brought', async () => {
+  const preview = await putThere('one.html', 'older')
+  const page = await previewsPage({ One: preview })
+  let isFirst = true
+  const runHere: Run = async (argv, opts) => {
+    if (isFirst && argv.includes(READ_PARTS) && argv.some(arg => arg.includes('one.html'))) {
+      isFirst = false
+      await writeFile(preview, 'newer one')
+      await copyOf(page, { shows: [preview] })
+    }
+    return run(argv, opts)
+  }
+  const shown = await readFile(await copyOf(page, { shows: [preview], runHere }), 'utf8')
+  const copy = /"preview":"([^"]+)"/.exec(shown)?.[1] ?? ''
+  expect(await readFile(copy, 'utf8')).toBe('newer one')
+})
+
+test('two presses at once on previews with more files than a press brings both open', async () => {
+  const folders = ['a', 'b', 'c']
+  const previews = await Promise.all(
+    folders.map(async folder => {
+      const names = Array.from({ length: 90 }, (_, i) => `${i}.png`)
+      await Promise.all(names.map(name => putThere(`${folder}/${name}`, folder + name)))
+      return putThere(`${folder}/index.html`, names.map(name => `<img src="${name}">`).join(''))
+    }),
+  )
+  const page = await previewsPage(Object.fromEntries(previews.map((path, i) => [`Option ${i}`, path])))
+  const both = await Promise.all([fetching(page, { shows: previews }), fetching(page, { shows: previews })])
+  expect(both.map(fetched => ('why' in fetched ? fetched.why : fetched.lacks))).toEqual(['some', 'some'])
+})
+
 test('copies go after a day without a press', async () => {
   const old = await copyOf(await putThere('old.md', 'old'))
   const set = dirname(dirname(old))
