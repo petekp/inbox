@@ -16,7 +16,7 @@ members App
   derive isSendOut = submittedSession == selectedSession and not failed(sent) and sendError == "" and pressError == "" and (pending(sent) or receiptWaiting or (wasSubmitted and hostHasNotApplied))
   // A press from an earlier visit, or one that Undo has called off, shows as sending only once the helper says that it is.
   derive isTakenUpAgain = receiptId != "" and recoveredId == receiptId
-  derive isSendingRow = isSendOut and not disconnected and not isSaveUnconfirmed and (not isTakenUpAgain or (receipt.id == receiptId and receipt.state == "submitted"))
+  derive isSendingRow = isSendOut and not isUndoApplied and not disconnected and not isSaveUnconfirmed and (not isTakenUpAgain or (receipt.id == receiptId and receipt.state == "submitted"))
   // Pressing its button again before then would reuse the old press, and the helper would not run it a second time.
   derive isOlderPressUnread = isTakenUpAgain and receiptWaiting and receipt.id != receiptId
   // A pressed button stays out until the list no longer offers it, or for a second when it still does.
@@ -36,7 +36,9 @@ members App
         submittedKey = ""
       if isPressSettled
         settlingKey = ""
-  derive queuedOnRow = recovery.session == selectedSession ? recovery.queued.filter(q => q.id != receiptId and q.draft == replyId) : []
+  // The list of sends still out is read again after one ends, and names it until then.
+  state endedId = ""
+  derive queuedOnRow = recovery.session == selectedSession ? recovery.queued.filter(q => q.id != receiptId and q.id != endedId and q.draft == replyId) : []
   derive submittedReply = submittedDraft != "" and (receiptId != "" or pending(sent) or failed(sent)) ? [QueuedReply(id=receiptId, draft=submittedDraft, text=submittedText, revision=submittedRevision)] : []
   // A send that is still on its way reads as unconfirmed, and a refused reply is back on its row only with the next read
   // of the list. For 3 seconds, neither brings the words to the page's top.
@@ -161,7 +163,7 @@ members App
       send sent = press(selectedSession, key, "", row, "", "", isUndoAction(inbox, key), 0)
   // Every press of a button goes through this one slot, and its row shows it as sending.
   action startPress(key: string, row: string)
-    keepLastPress()
+    keepLastPress(key)
     clearLocalResult(selectedSession, row)
     receiptId = ""
     submittedDraft = ""
@@ -215,7 +217,7 @@ members App
       let sameReply = submittedSession == selectedSession and submittedRow == activeDraft.row and submittedText == draft and not hasConfirmedReceipt and not terminalReceipt(receipt.state)
       let previous = sameReply ? receiptId : ""
       clearLocalResult(selectedSession, activeDraft.row)
-      keepLastPress()
+      keepLastPress(liveReplyKey)
       receiptId = ""
       submittedSession = selectedSession
       submittedKey = liveReplyKey
@@ -276,6 +278,7 @@ members App
       noteRefusal()
       pressError = endedWhy(receipt.error, hasSentReply)
       recoveredId = receiptId
+      endedId = receiptId
       endPointsPress(receipt.error, false)
       if queuedReply != ""
         stopQueuedReply()
@@ -296,6 +299,7 @@ members App
       pressError = ""
       scrolledDuring = ""
       recoveredId = receiptId
+      endedId = receiptId
       endPointsPress("", false)
       let submitted = draftFor(drafts, submittedDraft)
       let isUnedited = submittedDraft != "" and submitted.revision == submittedRevision and submitted.text == submittedText

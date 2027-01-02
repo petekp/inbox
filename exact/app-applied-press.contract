@@ -1,4 +1,5 @@
 use containsAction from "./model.contract"
+use isUndoAction from "./undo-action.contract"
 
 // A press whose row may still draw its button while it fades out.
 shape AppliedPress
@@ -21,7 +22,11 @@ members App
   derive spentKeys = appliedPresses.filter(a => a.key != drawnKey and (a.key == unreadKey or not containsAction(inbox, a.row, a.key))).map(a => a.key)
   action noteApplied
     appliedPresses = appliedPresses.filter(a => a.row != submittedRow).concat([AppliedPress(key=submittedKey, row=submittedRow)]).slice(-8)
-  action keepLastPress
+  // Undo or Cancel has worked once its row no longer offers it, so a row that comes back does not say "Sending…" as it opens.
+  state undoKey = ""
+  derive isUndoApplied = undoKey != "" and submittedKey == undoKey and not hostHasNotApplied
+  action keepLastPress(nextKey: string)
+    undoKey = isUndoAction(inbox, nextKey) ? nextKey : ""
     if submittedKey != "" and isDrawnKeyOut
       noteApplied()
       unreadKey = submittedKey
