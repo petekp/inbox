@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-02T06:18:37.685Z. 1535366 characters follow.
+// Built at 2027-01-02T06:24:04.311Z. 1536151 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -30405,6 +30405,45 @@ class RowView extends View {
   }
 }
 
+// src/paint-row-views.ts
+var newView = (cx, Class, props) => cx.new(Class, props);
+
+class RowViews {
+  drawRow;
+  views = new Map;
+  onScreen = new Set;
+  replaced = [];
+  offScreen = [];
+  constructor(drawRow) {
+    this.drawRow = drawRow;
+  }
+  get(key) {
+    return this.views.get(key);
+  }
+  drawAnew(key, isReplaced, cx) {
+    const kept = this.views.get(key);
+    if (kept && !isReplaced)
+      return cx.notify(kept);
+    this.views.set(key, newView(cx, RowView, { draw: () => this.drawRow(key) }));
+    if (kept)
+      this.replaced.push(kept);
+  }
+  paneDrew(keys) {
+    this.onScreen = new Set(keys);
+    this.offScreen.push(...this.replaced.splice(0));
+  }
+  releaseUnshown(page) {
+    for (const view of this.offScreen.splice(0))
+      view.release();
+    const gone = [...this.views].filter(([key]) => !page.has(key) && !this.onScreen.has(key));
+    for (const [key, view] of gone) {
+      this.views.delete(key);
+      view.release();
+    }
+    return gone.map(([key]) => key);
+  }
+}
+
 // src/step-tries.ts
 var CALL_LIMIT_MS = 500;
 var WAITS_MS = [150, 500, 1500, 5000, 1e4];
@@ -30503,13 +30542,12 @@ var CALL_MS = 50;
 var MOST_DROPPED = 2;
 var PANE = "the pane itself";
 var MOST_DRAWS_AGAIN = 3;
-var newView = (cx, Class, props) => cx.new(Class, props);
 
 class PaneSteps {
   work;
   latest = null;
   onScreen = null;
-  rows = new Map;
+  views = new RowViews((key) => this.drawRow(key));
   shows = new Map;
   tries = new StepTries;
   half = null;
@@ -30529,7 +30567,6 @@ class PaneSteps {
   cutDraws = 0;
   isDrawAgainSet = false;
   stuck = new Set;
-  replaced = [];
   ends = new RowEnds;
   isInRow = false;
   clicks = new ClickRun;
@@ -30676,6 +30713,7 @@ class PaneSteps {
       if (latest.isAllNew)
         latest.leaving = [...this.going];
       undrawn.delete(PANE);
+      this.views.paneDrew(latest.draws.keys());
       this.stuck.delete(PANE);
     } else
       page.drawnAgain(cx);
@@ -30717,7 +30755,7 @@ class PaneSteps {
     this.isAnew = true;
   }
   viewOf(key) {
-    const view = this.rows.get(key);
+    const view = this.views.get(key);
     if (view === undefined)
       throw new Error(`no view for the row ${key}`);
     return view;
@@ -30832,16 +30870,10 @@ class PaneSteps {
     this.isStepForPerson = false;
     const draws = new Map(page.rows.map((row) => [row.key, row.draw]));
     const changed = [...draws].flatMap(([key, draw]) => this.isDrawnBy(key, draw) ? [] : [key]);
-    for (const key of changed) {
-      const kept = this.rows.get(key);
-      const isStuck = this.stuck.has(key);
-      if (kept && isStuck)
-        this.replaced.push(kept);
-      if (kept && !isStuck)
-        cx.notify(kept);
-      else
-        this.rows.set(key, newView(cx, RowView, { draw: () => this.drawRow(key) }));
-    }
+    const wasPaneDrawn = this.latest?.undrawn.has(PANE) !== true;
+    for (const key of changed)
+      this.views.drawAnew(key, wasPaneDrawn && this.stuck.has(key), cx);
+    this.releaseUnshown(draws);
     const undrawn = new Set([PANE, ...changed]);
     const isAllNew = changed.length === draws.size;
     this.latest = { page, draws, undrawn, isDrawn: false, isAllNew, leaving: [] };
@@ -30849,7 +30881,11 @@ class PaneSteps {
     cx.notify();
     if (!this.work.isChecking())
       for (const row of page.rows)
-        this.ends.set(row, () => this.rows.get(row.key), cx);
+        this.ends.set(row, () => this.views.get(row.key), cx);
+  }
+  releaseUnshown(draws) {
+    for (const key of this.views.releaseUnshown(draws))
+      this.shows.delete(key);
   }
   isDrawnBy(key, draw) {
     const { latest } = this;
@@ -30874,15 +30910,7 @@ class PaneSteps {
       return this.setStep(cx);
     }
     this.tries.starts("drew", cx);
-    for (const [key, view] of this.rows) {
-      if (latest.draws.has(key))
-        continue;
-      this.rows.delete(key);
-      this.shows.delete(key);
-      view.release();
-    }
-    for (const view of this.replaced.splice(0))
-      view.release();
+    this.releaseUnshown(latest.draws);
     for (const held of undrawn.size === 0 ? latest.leaving : []) {
       this.going.delete(held);
       held.release();
@@ -30909,7 +30937,7 @@ class PaneSteps {
     if (!this.isUndrawn)
       return;
     for (const key of this.latest?.undrawn ?? []) {
-      const view = this.rows.get(key);
+      const view = this.views.get(key);
       if (view)
         cx.notify(view);
     }
