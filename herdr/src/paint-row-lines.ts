@@ -2,10 +2,12 @@ import { ENTER_FADE_MS, FAINT_OPACITY, LEAVE_FADE_MS, enterDelayMs } from '../..
 import type { Color, Element } from 'gpui-kit'
 import { div } from 'gpui-kit'
 import { v_flex } from 'gpui-base'
+import { isAnswerLine } from './blocks'
 import type { BodyLine, RowBlock, Tone } from './blocks'
+import type { DroppedLines } from './body-lines'
 import { HOLD_MS } from './block-glide'
 import { isStatusUnder } from './held-line'
-import { addedAt, bodyKey } from './body-lines'
+import { addedAt, bodyKey, droppedBox } from './body-lines'
 import {
   addedStatusId,
   statusLineId,
@@ -15,14 +17,13 @@ import {
   addedAboveLineId,
   addedId,
   addedLinesId,
+  laterLinesId,
   panelId,
 } from './heights'
-import { droppedId, droppedLinesId } from './heights'
 import { HEIGHT_SPRING } from '../../core/view/springs'
 import { sizeEl, springBox } from './paint-space'
 import type { RowMotion } from './motion'
 import { boxOpensAt, buttonsEl, fadedLabel, fadeEl } from './paint-parts'
-import { partX } from './row-columns'
 import type { RowColumns } from './row-columns'
 import { LINE_LEADING_PT } from '../../core/view/layout'
 import { settledLabelBoxId, settledLabelHeight, settledLabelId } from './settled-label'
@@ -47,9 +48,9 @@ type TitleLine = {
   isStatus?: true
 }
 
-/** The lines a row's form draws between its title and its panel: its settled label, a status after the title, its held line. */
+/** The lines a row's form draws between its title and its panel: its settled label when its title's line does not have it, a status after the title, its held line. */
 const linesOf = (r: RowBlock, p: Paint): TitleLine[] => [
-  ...(r.settled
+  ...(r.settled && !isAnswerLine(r)
     ? [{ text: r.settled.label, labelMark: r.settled.labelMark, tone: 'muted' as const, color: null }]
     : []),
   ...(r.feedback && !isStatusUnder(r) && !r.isLineWaiting
@@ -91,7 +92,7 @@ export function undoLineEls(shown: RowBlock, m: RowMotion | undefined, p: Paint,
   const wordsAt = left?.wordsAt ?? undoWordsAt(shown)
   const isShut = left !== null && isUndoShut(left, p.now)
   const line = springBox(`fit ${id}`, isShut ? 0 : UNDO_LINE_H)
-    .child(buttonsEl([button], p, partX('titleStatus', x) + wordsAt, isInert, UNDO_GAP))
+    .child(buttonsEl([button], p, x.text + wordsAt, isInert, UNDO_GAP))
     .child(div().h(LINE_LEADING_PT))
 
   return [sizeEl(id, p, line)]
@@ -120,7 +121,7 @@ export function titleLineEls(
   withPanel: (el: Element) => Element,
 ): { lines: Element[]; over: Element[] } {
   const drawn = (l: TitleLine, n: number, isFadeStopped = false) => {
-    if (n === 0 && shown === r && r.settled) return settledLabelEl(r, l, m, p, lineEl)
+    if (n === 0 && shown === r && r.settled && !isAnswerLine(r)) return settledLabelEl(r, l, m, p, lineEl)
     const el = lineEl(l, n).id(statusLineId(r.id, n))
     return leavingEl(r, l, el, n, p, isFadeStopped)
   }
@@ -265,7 +266,8 @@ function comingEl(
  * A row's body lines, `els` drawn for `lines`, with the lines the open row dropped, as `withDropped` puts them in
  * `lines`, in a box of their own, or null when it dropped none: they fade out while the box holds its height, then the
  * box shuts, with the row's box, so the lines under them glide up. In a panel the row no longer acts on, `isLeft`, the
- * box holds its height and the lines the opacity they show, so they fade out with the panel.
+ * box holds the height it was drawn at and the lines the opacity they show, so they fade out with the panel. Lines
+ * dropped while their box still opened leave from the height and the opacity it had reached.
  */
 function droppedEls(r: RowBlock, lines: BodyLine[], els: Element[][], p: Paint, isLeft: boolean): Element[] | null {
   const d = r.droppedLines
@@ -273,24 +275,42 @@ function droppedEls(r: RowBlock, lines: BodyLine[], els: Element[][], p: Paint, 
   const isThere = d !== undefined && d.lines.every((l, i) => keys[d.at + i] === bodyKey(l))
   if (!d || !isThere) return null
   const end = d.at + d.lines.length
-  const name = droppedId(r.id)
-  const isHolding = isLeft || p.now < d.leftAt + HOLD_MS
+  const { box: name, lines: linesName } = droppedBox(d, r.id)
+  const isStart = p.now === d.leftAt
+  const isHolding = p.now < d.leftAt + HOLD_MS
+  const whole = p.heights.get(linesName)
+  const held = isLeft || d.wasOpening ? (p.heights.get(name) ?? whole) : whole
   const fade = { duration: LEAVE_FADE_MS, isStopped: isLeft }
   const shown = fadeEl(
     v_flex().id(name).children(els.slice(d.at, end).flat()),
     name,
-    p.now === d.leftAt ? 1 : 0,
+    isStart && !d.wasOpening ? 1 : 0,
     fade,
     p,
   )
-  const box = springBox(`fit ${name}`, isHolding ? p.heights.get(droppedLinesId(r.id)) : 0)
+  const box = springBox(`fit ${name}`, isHolding || isLeft ? held : 0)
 
   return [
     ...els.slice(0, d.at).flat(),
-    sizeEl(name, p, box.child(sizeEl(droppedLinesId(r.id), p, shown))),
+    sizeEl(name, p, box.child(sizeEl(linesName, p, shown))),
     ...els.slice(end).flat(),
   ]
 }
+
+/** Where the lines open row `r` added start in `lines`, or -1 when none of them draw there. */
+const addedFrom = (r: RowBlock, lines: BodyLine[]): number =>
+  r.addedLines ? addedAt(lines.map(bodyKey), r.addedLines) : -1
+
+/** Where the lines open row `r` added start in `lines`, when they are the last of them, or -1. */
+export function addedEndFrom(r: RowBlock, lines: BodyLine[]): number {
+  const from = addedFrom(r, lines)
+
+  return from >= 0 && from + (r.addedLines?.keys.length ?? 0) === lines.length ? from : -1
+}
+
+/** As `addedEndFrom`, for the lines the row dropped, `d`. */
+export const droppedEndFrom = (d: DroppedLines, lines: BodyLine[]): number =>
+  d.at + d.lines.length === lines.length ? d.at : -1
 
 /**
  * A row's body lines, `els` drawn for `lines`, a group for each line, with the lines the open row added, as
@@ -298,13 +318,22 @@ function droppedEls(r: RowBlock, lines: BodyLine[], els: Element[][], p: Paint, 
  * glide down. The lines show faint until they have measured, so a press shows at once, then fade in once the box is
  * nearly open. In a panel the row no longer acts on, `isLeft`, as one it keeps while it closes, changes form or leaves,
  * the box holds the height it was drawn at and the lines hold the opacity they show, so they fade out with the panel
- * while the row's box holds its height.
+ * while the row's box holds its height. `endTrim` is the space the row adds or leaves out under a box that ends it. The
+ * box leaves it out of its own height, which a status that comes under it would otherwise change. Lines that join them
+ * while the box opens (`later`) fade in on their own, once the box is nearly at its new height.
  */
-export function addedLinesEls(r: RowBlock, lines: BodyLine[], els: Element[][], p: Paint, isLeft: boolean): Element[] {
+export function addedLinesEls(
+  r: RowBlock,
+  lines: BodyLine[],
+  els: Element[][],
+  p: Paint,
+  isLeft: boolean,
+  endTrim: number,
+): Element[] {
   const dropped = droppedEls(r, lines, els, p, isLeft)
   if (dropped) return dropped
   const added = r.addedLines
-  const from = added ? addedAt(lines.map(bodyKey), added) : -1
+  const from = addedFrom(r, lines)
   if (!added || from < 0) return els.flat()
   const end = from + added.keys.length
   const height = p.heights.get(addedLinesId(r.id))
@@ -314,12 +343,18 @@ export function addedLinesEls(r: RowBlock, lines: BodyLine[], els: Element[][], 
   const boxTo = isLeft ? (p.heights.get(name) ?? 0) : isStart ? 0 : height
   const opensAt = isStart ? p.now : boxOpensAt(p, `fit ${name}`, boxTo, enterDelayMs(height ?? 0))
   const fade = { duration: ENTER_FADE_MS, startsAt: opensAt, isStopped: isLeft }
-  const shown = fadeEl(v_flex().id(name).children(els.slice(from, end).flat()), name, opacity, fade, p)
+  const firstEnd = from + (added.later?.from ?? added.keys.length)
+  const laterName = laterLinesId(r.id)
+  const isLaterStart = p.now === added.later?.cameAt || p.heights.get(laterName) === undefined
+  const laterLines = v_flex().id(laterName).children(els.slice(firstEnd, end).flat())
+  const later = fadeEl(laterLines, laterName, isLaterStart ? FAINT_OPACITY : 1, fade, p)
+  const inner = [...els.slice(from, firstEnd).flat(), ...(added.later ? [sizeEl(laterName, p, later)] : [])]
+  const shown = fadeEl(v_flex().id(name).children(inner), name, opacity, fade, p)
   const box = springBox(`fit ${name}`, boxTo)
 
   return [
     ...els.slice(0, from).flat(),
-    sizeEl(name, p, box.child(sizeEl(addedLinesId(r.id), p, shown))),
+    sizeEl(name, p, box.child(sizeEl(addedLinesId(r.id), p, shown))).when(end === lines.length, e => e.mb(endTrim)),
     ...els.slice(end).flat(),
   ]
 }

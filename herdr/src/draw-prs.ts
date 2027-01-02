@@ -46,6 +46,7 @@ import type { OutsideSession } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
 import { clipLabel } from '../../core/domain/text'
 import { button, emptyBlock, sessionButtons } from './blocks'
+import { controlLines } from './control-lines'
 import { agedText } from './press-line'
 import type { Block, Button, Does, Mark, RowBlock, Tone } from './blocks'
 import type { LineBlock } from './note-block'
@@ -116,25 +117,23 @@ const markOf = (m: PrRowMark): Mark => ({
   isRunning: m.isRunning,
 })
 
-type PrRow = Omit<RowBlock, 'isSelected' | 'body' | 'buttons' | 'warning'> & {
-  warning: string | null
-  body: RowBlock['body']
-  buttons: Button[]
-}
+type PrRow = Omit<RowBlock, 'isSelected' | 'warning'> & { warning: string | null; canPutOff: boolean }
 
-/** `r` as the look draws it, with its body and buttons while it is selected and not collapsed. */
+/** `r` as the look draws it, with its body, and its buttons on a line under it, while it is selected and not collapsed. */
 function rowOf(r: PrRow, selected: string | null, collapsed: readonly string[]): RowBlock {
   const isSelected = r.isSelectable && r.id === selected
   const isCollapsed = collapsed.includes(r.id)
   const isOpen = isSelected && !isCollapsed
-  const { warning, ...row } = r
+  const { warning, canPutOff, ...row } = r
+  const controls = { id: r.id, kind: 'plain' as const, isTyping: false, isShown: () => false, reasons: [], canPutOff }
+  const lines = controlLines(r.buttons, controls)
 
   return {
     ...row,
     isSelected,
     ...(isCollapsed && { isCollapsed }),
-    body: isOpen ? r.body : [],
-    buttons: isOpen ? r.buttons : [],
+    body: isOpen ? [...r.body, ...lines.body] : [],
+    buttons: isOpen ? lines.buttons : [],
     ...(isOpen && warning && { warning }),
   }
 }
@@ -160,6 +159,7 @@ function threadRow(screen: PrScreen, pr: PrView, t: PrThread, presses: PressStat
     settled: null,
     isDim: text.mark.isDone,
     isSelectable: text.fold === null,
+    canPutOff: !isUnderAsk && !text.mark.isDone,
     body: [
       ...(quote ? [{ part: 'prText' as const, text: quote, ...spansOf(quote), tone: null }] : []),
       { part: 'prText', text: `${threadWhere(t)}${DOT}@${t.author}`, tone: 'muted' as const },
@@ -207,6 +207,7 @@ function checkRow(screen: PrScreen, pr: PrView, c: PrCheck, presses: PressState)
     settled: null,
     isDim: false,
     isSelectable: text.fold === null,
+    canPutOff: true,
     body: [{ part: 'prText', text: text.meta, tone: 'muted' }],
     buttons: [
       ...sessionButtons(id, plan.sessionKey),

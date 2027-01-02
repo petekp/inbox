@@ -8,6 +8,7 @@ const { FIRST_FRAME_AT } = await import('./frame-grid')
 type Step = import('./frames').Step
 type Block = import('../src/blocks').Block
 const { tabBlocks } = await import('../src/draw')
+const { CONTROLS_COPY } = await import('../../core/view/row-controls')
 const { NOW, demoScreen, outOn, uiOn, withDismissedAsk, withQuestion } = await import('./fixtures')
 
 const undoTimings = ['d13', 'd11'].flatMap(id =>
@@ -34,7 +35,7 @@ test.each(undoTimings)(
     const ownCuts = (cuts: { at: number; box: string }[]) => cuts.filter(c => c.at >= undoAt && c.box.endsWith(id))
     const { fading, heights, cuts, shown: texts } = framesOf(steps, backAt + 1200, lag)
     const form = fading.filter(f => f.id === `form ${id}` && f.at >= backAt)
-    const shown = texts.filter(s => s.block === id && s.text === 'Reply' && s.at >= backAt)
+    const shown = texts.filter(s => s.block === id && s.text === CONTROLS_COPY.more && s.at >= backAt)
     const shownAt = shown.find(s => s.opacity > 0.01)?.at ?? Infinity
     const fullAt = shown.find(s => s.opacity > 0.99)?.at ?? Infinity
     const formFullAt = form.findLast(f => f.opacity < 0.99)?.at ?? -Infinity
@@ -131,7 +132,7 @@ test.each([0, FRAME_MS].flatMap(lag => [150, 300, 450].map(undoAt => [lag, undoA
     const panelDraws = fading.filter(f => f.id === 'panel d13' && f.at >= backAt).map(f => f.at)
     const trails = panelDraws.filter(at => opacityOf('panel', at) < opacityOf('form', at) - 0.01)
     const dims = shown
-      .filter(s => s.block === 'd13' && s.text === 'Reply' && s.at >= backAt)
+      .filter(s => s.block === 'd13' && s.text === CONTROLS_COPY.more && s.at >= backAt)
       .filter(s => s.opacity < opacityOf('form', s.at) - 0.01)
       .map(s => s.at)
     const isUnderTitleShown = (at: number) =>

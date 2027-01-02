@@ -32,6 +32,7 @@ import {
   writeAsks,
   visitAllAgain,
 } from './agents'
+import { CONTROLS_COPY } from '../../core/view/row-controls'
 import { allOf, sessionFiles, setExtraTerminals } from './gpui-stand-in'
 
 const { framesOf } = await import('./frames')
@@ -137,10 +138,12 @@ test('j and k walk the rows and the lines that open in the order drawn, and ente
   expect(panel.panel.page.key).toBe(keyOf(LEAD))
 })
 
-test('a long question on All folds and opens its answers as on its session’s own page', async () => {
+test('a question on All folds and opens its answers as on its session’s own page', async () => {
   const options = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven']
   const labelsOf = (panel: Panel, id: string) =>
-    panel.panel.blocks.flatMap(b => (b.kind === 'row' && b.id === id ? b.buttons.map(k => k.label) : []))
+    panel.panel.blocks.flatMap(b =>
+      b.kind === 'row' && b.id === id ? b.buttons.flatMap(k => (k.isFolded ? [] : [k.label])) : [],
+    )
   const panel = await openedOn(HERE)
   const file = JSON.parse(fileOf(HERE, now()))
   for (const item of file.session.ledger.items) if (item.id === 'd12') Object.assign(item, { options, rec: 'Six' })
@@ -148,8 +151,8 @@ test('a long question on All folds and opens its answers as on its session’s o
   await reread(panel)
   const answersOn = (row: string) => {
     const id = row.replace(/^row /, '')
-    const shown = () => labelsOf(panel, id).filter(l => options.some(o => l.startsWith(o)) || l.startsWith('All '))
-    const more = buttonOf(panel, row, 'All 7 options')
+    const shown = () => labelsOf(panel, id).filter(l => options.includes(l))
+    const more = buttonOf(panel, row, CONTROLS_COPY.more)
     const folded = shown()
     panel.click(more)
     panel.paint()
@@ -158,8 +161,8 @@ test('a long question on All folds and opens its answers as on its session’s o
   const onPage = answersOn(pageRow('d12'))
   toAll(panel)
   expect(answersOn(scopedRow(HERE, 'd12'))).toEqual(onPage)
-  expect(onPage.folded).toHaveLength(5)
-  expect(onPage.all).toHaveLength(7)
+  expect(onPage.folded).toEqual(['Six'])
+  expect(onPage.all).toEqual(['Six', 'One', 'Two', 'Three', 'Four', 'Five', 'Seven'])
 })
 
 test('the cursor leaves a row that closes', async () => {

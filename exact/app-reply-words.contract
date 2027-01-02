@@ -1,11 +1,12 @@
-use draftFor, hasOpenRow, settledFeedback, settledRows from "./model.contract"
+use draftFor, hasOpenRow, rowsIn, settledFeedback, settledRows from "./model.contract"
 use RowPoints from "./points-model.contract"
 use isDrawnOn from "./app-refused-press.contract"
 
 fn sendName(draft: string, revision: number): string = `${draft} ${revision}`
 fn sendWords(draft: string, text: string): string = `${draft} ${text}`
-// As the host words it once it has the reply.
+// As the host words it once it has the reply, and once it is done with it.
 fn sendingWords(text: string): string = `Sending: ${text.trim().split("\n").join(" ")}`
+fn takenWords(text: string): string = `↳ ${text.trim().split("\n").join(" ")}`
 
 // When the page first listed a sent reply, by the page's own clock.
 shape SendStart
@@ -66,7 +67,8 @@ members App
   derive pageRows = matchingInbox and not helpShown ? sentReplies.map(q => draftFor(drafts, q.draft).row).filter(row => row != "" and row != "goal" and not settledRows(inbox).includes(row) and (nav.tab == "status" ? row.startsWith("choice-") or row == statusOpenAsk or row == openListed : isDrawnOn(inbox, nav.tab, row, openListed, statusOpenAsk, activePlace.options))) : []
   derive lastOnWay = isReplyOnWay ? [RowPoints(row=submittedRow, count="", sending=sendingWords(submittedText), stack=[])] : []
   derive earlierOnRows = sentReplies.filter(q => q.draft != submittedDraft and not doubtedWords.includes(sendWords(q.draft, q.text)) and pageRows.includes(draftFor(drafts, q.draft).row))
-  derive replyOnRow = lastOnWay.concat(earlierOnRows.map(q => RowPoints(row=draftFor(drafts, q.draft).row, count="", sending=sendingWords(q.text), stack=[])))
+  derive earlierOnWay = earlierOnRows.filter(q => rowsIn(inbox).filter(r => r.id == draftFor(drafts, q.draft).row and r.feedback == takenWords(q.text)).length == 0)
+  derive replyOnRow = lastOnWay.concat(earlierOnWay.map(q => RowPoints(row=draftFor(drafts, q.draft).row, count="", sending=sendingWords(q.text), stack=[])))
   derive wordsOnRows = earlierOnRows.map(q => sendWords(q.draft, q.text)).concat(isReplyOnWay and pageRows.includes(submittedRow) ? [sendWords(submittedDraft, submittedText)] : [])
   // A reply reads as unconfirmed from its send until the device reads that the host took it, which is most often a moment
   // later. So where no row says it, Saved replies waits about 3 seconds from the send, unless its delivery is in doubt. A row

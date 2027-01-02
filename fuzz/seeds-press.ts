@@ -640,7 +640,7 @@ export const PRESS_SEEDS: {
     isOpen: false,
     case: {
       ...herdr(only(['d13', 'd14', 'd16']), [
-        { is: 'click', on: 'button', n: 0, label: 'No (recommended)' },
+        { is: 'click', on: 'button', n: 0, label: 'No' },
         { is: 'key', key: 'e' },
         { is: 'wait', ms: 16 },
         { is: 'click', on: 'row', n: 2, label: 'd16' },

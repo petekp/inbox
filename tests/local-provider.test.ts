@@ -445,7 +445,7 @@ describe('local-provider', () => {
     expect(refusal(s, when, now + REMOTE_PRESS_EXPIRY_MS)).toContain('too old')
   })
 
-  test('sessionSummaryOf keeps every option a record allows, so a Group row offers a recommended eighth option first, with its label unmarked for a narrow line', () => {
+  test('sessionSummaryOf keeps every option a record allows, so a Group row offers a recommended eighth option first', () => {
     const now = 10_000
     const base = emptySession()
     const options = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight']
@@ -475,10 +475,8 @@ describe('local-provider', () => {
     expect(recommended).toMatchObject({
       press: { action: 'answer', option: 'Eight' },
       label: 'Eight (recommended)',
-      unmarkedLabel: 'Eight',
     })
     expect(other).toMatchObject({ press: { action: 'answer', option: 'One' }, label: 'One' })
-    expect(other).not.toHaveProperty('unmarkedLabel')
   })
 
   test('sessionSummaryOf keeps a blocked helper past 14 that run and 14 that finished, and calls one that ended while blocked finished', () => {

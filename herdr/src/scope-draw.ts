@@ -9,7 +9,7 @@ import { scopedRowKey, type ScopedView } from '../../core/view/scoped-view'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { LocalResult } from '../../types'
 import { isKeyStop } from './blocks'
-import { drawAllScreen, type ListScreen } from './draw-all'
+import { drawAllScreen, isPassed, type ListScreen } from './draw-all'
 import { drawCoordinatorRows } from './draw-coordinator'
 import { drawProjectList, NO_PROJECTS, type DrawnProjects, type ListedRow } from './draw-project-list'
 import type { ScopedActionTarget, ScopedDrawResult, ScopedReplyTarget } from './draw-scoped'
@@ -188,7 +188,8 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   let everySession: ScopedView | null = null
   const every = () => (everySession ??= scopedViewOf(held, { kind: 'all' }, settled))
   const render = (selectedKey: string | null) => {
-    const { collapsedRows, optionsShown, expandedFolds, shownOrder, isOpening, pressErrors, typing, drafts } = inputs
+    const { collapsedRows, passing, optionsShown, expandedFolds, shownOrder, isOpening } = inputs
+    const { pressErrors, typing, drafts } = inputs
     const { ownRow, heldOwnRow, broughtBack, still, pressedRows, placing, firstReadsUntil } = inputs
     const screen: ListScreen = {
       view,
@@ -196,6 +197,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
       resumeAll,
       selectedKey,
       collapsedRows,
+      passing,
       optionsShown,
       expandedFolds,
       shownOrder,
@@ -242,7 +244,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const isGone = selectedKey !== null && !isDrawn && lastRowIds.includes(selectedKey)
   const isRun = scope.kind === 'all'
   // All's own draw goes on to the next row, which it picks from the hidden ones too.
-  const goneKey = isGone && !isRun ? selectedKey : null
+  const goneKey = (isGone || isPassed(inputs)) && !isRun ? selectedKey : null
   const keyAfter = (gone: string) => {
     const { collapsedRows, pressErrors } = inputs
     const waits = scopedWaits(lastRowIds, { view: first.still?.view ?? view, lookup, collapsedRows, pressErrors })

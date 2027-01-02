@@ -275,7 +275,7 @@ export function askRowToInboxRow(
   const expectedDigest = opts?.expectedDigest
   const version = scopedVersion(['row', scopeId, row.sessionKey, ask.id, ask.at, rowVersion ?? ''])
   const isRemote = row.host !== '' && row.host !== 'local'
-  const connector = scopedConnector(row, true)
+  const connector = scopedConnector(row)
   const drawnRow = scopedAskId(row)
   const target = {
     scopeId,
@@ -302,10 +302,7 @@ export function askRowToInboxRow(
     opts?.points?.rows.push(...points.rows)
   }
   const retry = opts?.own?.retry ?? null
-  const planned = scopedWithGoThere(
-    scopedAskButtons(row, false, true, opts?.own?.row, points !== null, retry?.press),
-    named,
-  )
+  const planned = scopedWithGoThere(scopedAskButtons(row, false, opts?.own?.row, points !== null, retry?.press), named)
   const buttons = planned.map(planned => {
     if (planned.is === 'go-to-ask' && opts?.sessions) return goThereButton(planned, opts.sessions.idOf)
     if (planned.is === 'answer-points') return answerPointsButton(drawnRow, planned.emphasis)

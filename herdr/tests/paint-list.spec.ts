@@ -3,7 +3,7 @@ import { beforeEach, expect, test } from 'bun:test'
 
 import { LEAVE_FADE_MS, ENTER_FADE_MS } from '../../core/view/row-motion'
 import { END_SPACE } from '../src/paint-theme'
-import { found, paintPage, startedAfresh } from './agents'
+import { found, paintPage, showEveryOther, startedAfresh } from './agents'
 import { allOf, focusTerminal, hostTasks, openPanel, setExtraTerminals, typeIn } from './gpui-stand-in'
 import type { Painted, StandInScroll } from './gpui-stand-in'
 import { ListWindow } from './list-window'
@@ -173,6 +173,8 @@ for (const { name, on } of PAGES) {
   test(`a key for the selected row on ${name} shows its button while it is out of view, and acts once it shows`, async () => {
     const { panel, list, pressed } = await windowOn(on, SHORT)
     const [next] = (await pressed('j')).slice(-1)
+    showEveryOther(panel)
+    await list.frames(SETTLED_FRAMES)
     list.wheelTo(10_000)
     const away = (await list.frames(2)).at(-1)
     expect(away?.top).toBeLessThan(-(away?.height ?? 0))

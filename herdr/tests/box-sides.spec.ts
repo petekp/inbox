@@ -2,6 +2,7 @@ import './gpui-stand-in'
 import { beforeEach, expect, test } from 'bun:test'
 import { TRIMMED_NOTE } from '../../core/view/degraded'
 import { demoSession } from '../../core/view/demo'
+import { CONTROLS_COPY } from '../../core/view/row-controls'
 import {
   HERE,
   LEAD,
@@ -133,6 +134,8 @@ test('Help has even space in and around each box', async () => {
 test('a row with a reply field has even space in and around each box', async () => {
   const panel = await openedOn(HERE)
   click(panel, 'tab needsYou')
+  atRest(panel)
+  click(panel, CONTROLS_COPY.more)
   atRest(panel)
   click(panel, 'Reply')
   expect(faultsOn(atRest(panel))).toEqual([])

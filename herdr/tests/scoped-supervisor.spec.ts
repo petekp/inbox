@@ -173,10 +173,11 @@ test('A fleet.parent label alone puts a session’s asks on its coordinator’s 
 
   const { list, draw } = listOn(controller, groupScope('herdr:local:s-meta'))
   list.selectRow('scoped:herdr:local:s-dom/q1', cx)
+  list.optionsShown.add('scoped:herdr:local:s-dom/q1')
   const draw1 = draw(now)
   const qRow = draw1.blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === 'scoped:herdr:local:s-dom/q1')
   if (!qRow) throw new Error('Missing qRow')
-  expect(qRow.buttons.slice(0, 5).map(b => b.hotkey)).toEqual(['a', 'b', 'c', 'f', null])
+  expect(qRow.buttons.filter(b => b.role === 'answer').map(b => b.hotkey)).toEqual(['a', 'b', 'c', 'f', 'g', 'h'])
 
   list.openField(qRow.id, 'Reply…', cx)
   list.editDraft(qRow.id, 'Hold this draft')
@@ -301,8 +302,15 @@ test('Scoped Explain reads as out, and ? opens Help from a plain shell', async (
   ]
   const qRow = blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === `scoped:${sDom.sessionKey}/i1`)
   if (!qRow) throw new Error('Missing qRow')
-  expect(qRow.buttons.map(b => b.label)).toEqual(['Yes (recommended)', 'No', 'Reply', 'Explain', 'Dismiss'])
-  expect(qRow.buttons.map(b => b.unmarkedLabel)).toEqual(['Yes', undefined, undefined, undefined, undefined])
+  expect(qRow.buttons.map(b => [b.label, b.isFolded === true])).toEqual([
+    ['Yes', false],
+    ['Something else', false],
+    ['Later', false],
+    ['No', true],
+    ['Reply', true],
+    ['Explain', true],
+    ['Dismiss', true],
+  ])
   const explainBtn = qRow.buttons.find(b => b.hotkey === 'e')
   if (!explainBtn) throw new Error('Missing explainBtn')
   expect(explainBtn.does).toMatchObject({ is: 'press', kind: 'talk', press: { action: 'explain', id: 'i1' } })
@@ -310,7 +318,8 @@ test('Scoped Explain reads as out, and ? opens Help from a plain shell', async (
 
   const fRow = blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === `scoped:${sDom.sessionKey}/f1`)
   if (!fRow) throw new Error('Missing fRow')
-  expect(fRow.buttons.map(b => b.label)).toEqual(['Fix', 'Reply', 'Explain', 'Dismiss'])
+  const fLabels = ['Fix', 'Something else', 'Later', 'Reply', 'Explain', 'Dismiss']
+  expect(fRow.buttons.map(b => b.label)).toEqual(fLabels)
   expect(fRow.buttons.find(b => b.hotkey === 'e')?.does).toMatchObject({ is: 'press', kind: 'talk' })
 
   const stopDraw = drawOn('needsYou', `scoped:${sDom.sessionKey}/session`)

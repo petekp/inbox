@@ -12,6 +12,7 @@ import { providerHomeMismatch, type ListHost } from './list-host'
 import { ListSends } from './list-sends'
 import { listUseOf } from './draw-project-list'
 import type { PutAwayPress } from './put-away'
+import { PutOffRows } from './put-off-rows'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
 import type { HostActions, ScopeContext } from './scope-context'
 import { sessionInputs, withSessionsOf, type RowInputs, type TabRows } from './row-inputs'
@@ -30,6 +31,7 @@ export class ScopedList {
   private shownOrder: ShownOrder = []
   isOpening = true
   readonly collapsedRows = new Set<string>()
+  private readonly putOff = new PutOffRows()
   readonly optionsShown = new Set<string>()
   typing: string | null = null
   typingHint: string | null = null
@@ -96,6 +98,7 @@ export class ScopedList {
 
   private moved(isPress = false): void {
     this.moves += 1
+    this.putOff.passing = null
     this.settled.use(Date.now())
     this.host.onMoved(isPress)
   }
@@ -235,6 +238,16 @@ export class ScopedList {
     cx.notify()
   }
 
+  /** Folds a row for later, for the next draw to open the one after it. */
+  private putOffRow(id: string, cx: ScopeContext): void {
+    this.clearTyping()
+    this.collapsedRows.add(id)
+    this.selectedKey = id
+    this.moved()
+    this.putOff.add(id)
+    cx.notify()
+  }
+
   /** Runs what a key does in a list. */
   apply(event: UiEvent, cx: ScopeContext): void {
     if (event.type === 'close-field') this.closeField(event.isDiscard, cx)
@@ -262,11 +275,13 @@ export class ScopedList {
       return
     }
     if (does.is === 'view' && 'showOptions' in does.change) {
-      this.optionsShown.add(does.change.showOptions)
+      for (const { id, isShown } of does.change.showOptions)
+        isShown ? this.optionsShown.add(id) : this.optionsShown.delete(id)
       this.moved()
       cx.notify()
       return
     }
+    if (does.is === 'view' && 'putOff' in does.change) return this.putOffRow(does.change.putOff, cx)
     if (button.id === NEW_ROWS_ID) return this.placeNewRows(rows, cx)
     if (button.id === RESUME_ALL_ID) {
       this.moved(true)
@@ -379,6 +394,7 @@ export class ScopedList {
     const { pressErrors, localResults, drafts } = this
     const lastProjects = this.drawn.projects
     dropPassed(localResults)
+    this.putOff.settle(collapsedRows, listed.listed)
     const now = Date.now()
     const still =
       scope.kind === 'all'
@@ -392,6 +408,7 @@ export class ScopedList {
       heldOwnRow: this.drawn.heldOwnRow,
       typing,
       collapsedRows,
+      passing: this.putOff.passing,
       optionsShown,
       expandedFolds,
       shownOrder,
