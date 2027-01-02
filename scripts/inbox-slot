@@ -11,11 +11,13 @@
 The slot is free when nobody holds it, or when its holder's tracked process has
 exited. The terminal never decides it, so two jobs from one terminal exclude
 each other. Jobs that wait get the slot in the order they asked. A waiting job
-loses its place when its own process exits or is suspended, as with ctrl-z. One
-that resumes goes to the end.
+loses its place when its own process exits or is suspended, as with ctrl-z, or
+when it leaves a free slot for about 30 seconds. One that goes on waiting after
+that goes to the end.
 
 run takes the slot, runs the command and releases the slot when the command
 exits for any reason. It tracks its own process, and releases only that hold.
+Killing run itself also frees the slot, even while its command goes on.
 Prefer it: inbox-slot run -- ./scripts/check.sh
 
 take waits until the slot is free, then records the holder: its terminal
@@ -76,6 +78,7 @@ import itertools
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -85,6 +88,9 @@ STATE_DIR = os.environ.get("FLEET_STATE_DIR") or os.path.expanduser("~/.local/st
 SLOT_FILE = os.path.join(STATE_DIR, "inbox-slot.json")
 QUEUE_FILE = os.path.join(STATE_DIR, "inbox-slot-queue.json")
 POLL_SECONDS = 2
+# The first in line takes a free slot at its next look. One that has not after this many looks of another job is stuck,
+# as when its output is paused with ctrl-s.
+STUCK_LOOKS = 15
 
 
 class Refused(Exception):
@@ -95,13 +101,15 @@ class BadPid(Refused):
     """The command was wrong, not the slot: exit 2."""
 
 
-def processes(pids):
-    """Each process that has not exited, by pid: whether it is suspended, and its start time as ps prints it."""
-    if not pids:
-        return {}
+def processes():
+    """Every process that has not exited, by pid: whether it is suspended, and its start time as ps prints it."""
+    # ps prints the time in the caller's language and time zone, and two jobs on one Mac can differ in both.
+    environment = {name: value for name, value in os.environ.items() if name != "TZ"}
     done = subprocess.run(
-        ["ps", "-o", "pid=,stat=,lstart=", "-p", ",".join(map(str, pids))], capture_output=True, text=True
+        ["ps", "-ax", "-o", "pid=,stat=,lstart="], capture_output=True, text=True, env={**environment, "LC_ALL": "C"}
     )
+    if done.returncode != 0:
+        raise OSError(f"ps failed: {done.stderr.strip()}")
     found = {}
     for line in done.stdout.splitlines():
         pid, state, *started = line.split()
@@ -111,9 +119,9 @@ def processes(pids):
     return found
 
 
-def process_start(pid):
+def started_at(pid, alive):
     """The process's start time as ps prints it, or None when it has exited."""
-    _, started = processes([pid]).get(pid, (False, None))
+    _, started = alive.get(pid, (False, None))
     return started
 
 
@@ -127,9 +135,14 @@ def age(since):
 @contextmanager
 def locked():
     os.makedirs(STATE_DIR, exist_ok=True)
-    with open(SLOT_FILE + ".lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        yield
+    # A process that ctrl-z suspends keeps its lock, and every other job would wait for it.
+    signals_before = signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTSTP])
+    try:
+        with open(SLOT_FILE + ".lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, signals_before)
 
 
 def read(path):
@@ -153,20 +166,24 @@ def write(path, value):
     os.replace(temporary, path)
 
 
-def holder():
+def holder(alive):
     """The record of the current holder, or None when the slot is free or the holder's process has exited."""
     record = read(SLOT_FILE)
     if record is None:
         return None
-    started = process_start(record["pid"])
+    started = started_at(record["pid"], alive)
     return record if started is not None and started == record["pid_started"] else None
 
 
-def queue():
+def queue(alive):
     """The jobs that wait for the slot, first in line first. Each is the inbox-slot process that waits, not the one it tracks."""
     waiting = read(QUEUE_FILE) or []
-    alive = processes([job["pid"] for job in waiting])
     return [job for job in waiting if alive.get(job["pid"]) == (False, job["pid_started"])]
+
+
+def write_queue(waiting):
+    if waiting != (read(QUEUE_FILE) or []):
+        write(QUEUE_FILE, waiting or None)
 
 
 def who(record):
@@ -201,33 +218,42 @@ def own_hold_note(record):
     return " This terminal holds it, with an earlier inbox-slot run that is still going. The slot frees when that command exits."
 
 
-def waiting_line(current, ahead):
-    place = f"{jobs_wait(len(ahead))} before this one." if ahead else "This job is next."
-    if current is None:
-        return f"waiting for the slot, which is free for {who(ahead[0])} for {ahead[0]['purpose']}. {place}"
-    return f"waiting for the slot, held by {describe(current)}. {place}{own_hold_note(current)}"
+def say(line, stream):
+    """Print a line at once. A reader that has gone, as after `| head -1`, does not stop the job."""
+    try:
+        print(line, file=stream, flush=True)
+    except BrokenPipeError:
+        pass
 
 
 def take(purpose, pid, wait, kind):
     """Wait for the slot, in the order jobs asked, then record the hold."""
+    alive = processes()
+    pid_started = started_at(pid, alive)
     terminal = os.environ.get("HC_TERMINAL_ID")
     me = {
         "terminal": terminal, "purpose": purpose, "pid": os.getpid(),
-        "pid_started": process_start(os.getpid()), "asked_at": time.time(),
+        "pid_started": started_at(os.getpid(), alive), "asked_at": time.time(),
     }
-    printed = last_seen = None
+    said = None
+    left_free = (None, 0)
     while True:
-        pid_started = process_start(pid)
-        if pid_started is None:
-            raise Refused(f"process {pid} is not running")
         with locked():
-            current = holder()
-            waiting = queue()
+            alive = processes()
+            if pid_started is None or started_at(pid, alive) != pid_started:
+                raise Refused(f"process {pid} is not running")
+            current = holder(alive)
+            waiting = queue(alive)
+            first = waiting[0]["pid"] if waiting else None
+            left_free = (first, left_free[1] + 1 if left_free[0] == first else 1) if current is None else (None, 0)
+            is_first_stuck = first != me["pid"] and left_free[1] > STUCK_LOOKS
+            if is_first_stuck:
+                waiting = waiting[1:]
             ahead = list(itertools.takewhile(lambda job: job["pid"] != me["pid"], waiting))
             holds_already = current is not None and current["pid"] == pid
             is_my_turn = current is None and not ahead
             if holds_already or is_my_turn:
-                write(QUEUE_FILE, [job for job in waiting if job["pid"] != me["pid"]] or None)
+                write_queue([job for job in waiting if job["pid"] != me["pid"]])
                 write(SLOT_FILE, {
                     "terminal": terminal, "purpose": purpose, "pid": pid, "kind": kind,
                     "pid_started": pid_started,
@@ -235,26 +261,24 @@ def take(purpose, pid, wait, kind):
                 })
                 break
             if wait:
-                write(QUEUE_FILE, waiting if len(ahead) < len(waiting) else [*waiting, me])
+                write_queue(waiting if len(ahead) < len(waiting) else [*waiting, me])
         if not wait and current is None:
             raise Refused(f"the slot is free, but {jobs_wait(len(ahead))} for it, first {who(ahead[0])} for {ahead[0]['purpose']}")
         if not wait:
             raise Refused(f"the slot is held by {describe(current)}.{own_hold_note(current)}")
-        seen = (current and (current["pid"], current["pid_started"]), len(ahead))
-        # The first in line takes a free slot at its next look, so a free slot is news only when it stays free.
-        is_passing = current is None and seen != last_seen
-        if seen != printed and not is_passing:
-            print(waiting_line(current, ahead), file=sys.stderr, flush=True)
-            printed = seen
-        last_seen = seen
+        seen = (current["pid"], current["pid_started"], len(ahead)) if current else None
+        if seen is not None and seen != said:
+            place = f"{jobs_wait(len(ahead))} before this one." if ahead else "This job is next."
+            say(f"waiting for the slot, held by {describe(current)}. {place}{own_hold_note(current)}", sys.stderr)
+            said = seen
         time.sleep(POLL_SECONDS)
-    print(f"took the slot for {purpose}", flush=True)
+    say(f"took the slot for {purpose}", sys.stdout)
 
 
 def release(pid):
     terminal = os.environ.get("HC_TERMINAL_ID")
     with locked():
-        current = holder()
+        current = holder(processes())
         if current is None:
             write(SLOT_FILE, None)
             print("the slot is free")
@@ -277,6 +301,8 @@ def find_vm_slot():
 
 
 def vm_slot(action, args):
+    if args.on == "":
+        raise BadPid("--on needs the name of a Mac")
     command = [find_vm_slot(), action, args.vm]
     if args.holder:
         command += ["--holder", args.holder]
@@ -294,15 +320,16 @@ def run_command(args):
         return subprocess.run(args.command).returncode
     finally:
         with locked():
-            current = holder()
+            current = holder(processes())
             if current and current["pid"] == me:
                 write(SLOT_FILE, None)
 
 
 def print_status():
-    current = holder()
+    alive = processes()
+    current = holder(alive)
     print(f"the slot is held by {describe(current)}.{own_hold_note(current)}" if current else "the slot is free")
-    waiting = queue()
+    waiting = queue(alive)
     if waiting:
         print(f"{jobs_wait(len(waiting))} for it{', in this order' if len(waiting) > 1 else ''}:")
     for place, job in enumerate(waiting, start=1):

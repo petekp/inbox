@@ -6,7 +6,7 @@ On a Mac that several sessions share, run one heavy job at a time, and boot the 
 
 `./scripts/inbox-slot run -- ./scripts/check.sh` waits for the slot, runs the command and releases the slot when the command exits.
 
-Jobs that wait get the slot in the order they asked. A waiting job that is killed or suspended loses its place. A checkout whose copy of the script is from before the queue still excludes the others, but it can go before jobs that wait.
+Jobs that wait get the slot in the order they asked. A waiting job loses its place when it is killed or suspended, or when it leaves a free slot for about 30 seconds. A checkout whose copy of the script is from before the queue still excludes the others, but it can go before jobs that wait.
 
 A job that waits for the slot prints the holder's terminal or PID, what it holds the slot for, how long it has held it, and how many jobs wait before this one. It prints one more line each time the holder or that number changes. When the holder is the waiting job's own terminal, the message says so. For a hold made by `take`, it names `./scripts/inbox-slot release`. For a hold made by `run`, it says the slot frees when that command exits.
 
