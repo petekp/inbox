@@ -283,6 +283,18 @@ describe('work finished under a goal that changed since', () => {
       }
     })
 
+    test('is not told of as there when its work finished just after the person typed a goal', () => {
+      const before = after(first(), 'SERVES: s1 | m2', 25)
+      const typed = setTypedGoal(before, 'Ship the shop', 28)
+      const finish = opsOf('DONE: s1 | ready | the next release\nDONE: m2 | photos import')
+      const late = applyStatus(typed, { kind: 'ops', ops: finish }, 29, NO_ASKS, before.goal?.setAt ?? null)
+      if (late === null) throw new Error('the answer wrote no Status')
+      const written = after(late, 'MILESTONE: working | Theme list', 30)
+      const there = said('use-now', ['m2'], 'You can import photos.')
+      expect(currentSentences({ sentences: [there], coversTo: 29 }, written)).toEqual([])
+      expect(notInYet(written).map(x => x.id)).toEqual(['s1'])
+    })
+
     test('stays when an earlier build typed the goal', () => {
       const typed = setTypedGoal(after(first(), 'DONE: m2 | photos import | the next release', 25), 'Ship the shop', 28)
       const older = upgradeStatus(

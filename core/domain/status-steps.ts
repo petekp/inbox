@@ -149,16 +149,23 @@ const needOfStep = (m: Milestone): string => (isInUse(m) ? '' : (m.stillNeeds ??
 /**
  * `o` with its done milestones added to its past steps, each as of when it finished or last changed. One that the person
  * does not have yet says what it still needs, unless the work that finished it says so. While a typed goal waits for its
- * milestones, the steps it found finished stay as they were kept when it was typed, unless they changed since. A past step that opened again goes, and so does one still to reach the person once a later
- * step of its name is done. Past `PAST_STEPS_KEPT`, the oldest ones the person has go first.
+ * milestones, the steps it found finished stay as they were kept when it was typed, unless they changed since. One with
+ * no work linked is left out while finished work with no link waits for something, since typing the goal took links to
+ * open work off, so that work may be its own. A past step that opened again goes, and so does one still to reach the
+ * person once a later step of its name is done. Past `PAST_STEPS_KEPT`, the oldest ones the person has go first.
  */
 function withPastSteps(o: SessionStatus): SessionStatus {
   const typedAt = o.goal?.isAwaitingMilestones ? o.goal.setAt : -Infinity
   const keptIds = new Set(o.pastSteps?.map(m => m.id))
+  const hasUnlinkedNeed = o.subjects.some(
+    s => s.status === 'done' && s.into === null && s.stillNeeds && o.serves[s.id] === undefined,
+  )
+  const isNeedUnclear = (m: Milestone) =>
+    typedAt !== -Infinity && hasUnlinkedNeed && needOfStep(m) === '' && doneUnder(o, m).length === 0
   const isKeptAlready = (m: Milestone) => m.status === 'done' && m.changedAt <= typedAt && keptIds.has(m.id)
   const current = o.milestones.filter(m => !isKeptAlready(m))
   const done = current
-    .filter(m => m.status === 'done' && !isFiledForLater(m) && !isNeedOnWork(o, m))
+    .filter(m => m.status === 'done' && !isFiledForLater(m) && !isNeedOnWork(o, m) && !isNeedUnclear(m))
     .map((m): Milestone => {
       const stillNeeds = needOfStep(m)
       return { ...asFinished(o, m), ...(stillNeeds === '' ? {} : { stillNeeds }) }
