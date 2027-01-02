@@ -39,7 +39,7 @@ members App
   // The list of sends still out is read again after one ends, and names it until then.
   state endedId = ""
   derive queuedOnRow = recovery.session == selectedSession ? recovery.queued.filter(q => q.id != receiptId and q.id != endedId and q.draft == replyId) : []
-  derive submittedReply = submittedDraft != "" and (receiptId != "" or pending(sent) or failed(sent)) ? [QueuedReply(id=receiptId, draft=submittedDraft, text=submittedText, revision=submittedRevision)] : []
+  derive submittedReply = submittedDraft != "" and (receiptId != "" or pending(sent) or failed(sent) or isReceiptUnasked) ? [QueuedReply(id=receiptId, draft=submittedDraft, text=submittedText, revision=submittedRevision)] : []
   // A send that is still on its way reads as unconfirmed, and only the next read of the list brings a refused reply back to
   // its row, or the reason under Continue. Until then, neither goes to the page's top.
   state doubtedId = ""
@@ -55,7 +55,7 @@ members App
   action forgetRefusal
     refusedRow = ""
   derive isDeliveryStuck = disconnected or (not isRefusalUnread and isSendInDoubt)
-  resource replyPlan = planReplies(ReplyInput(drafts=drafts, sent=savedReplies.sent.concat(submittedReply), session=selectedSession, openDraft=(replyVisible or isGoalFieldDone or isRefusalUnread ? replyId : closedGoalDraft), isDeliveryStuck=isDeliveryStuck, doubted=recovery.doubted.concat(doubtedIds), settled=(matchingInbox ? settledFeedback(inbox) : []))) as shape ReplyPlan else empty() transient
+  resource replyPlan = planReplies(ReplyInput(drafts=openDrafts, sent=openSends, session=selectedSession, openDraft=(replyVisible or isGoalFieldDone or isRefusalUnread ? replyId : closedGoalDraft), isDeliveryStuck=isDeliveryStuck, doubted=recovery.doubted.concat(doubtedIds), settled=(matchingInbox ? settledFeedback(inbox) : []))) as shape ReplyPlan else empty() transient
   state apartReply = ""
   state focusedField = ""
   state isReplyJustOpened = false

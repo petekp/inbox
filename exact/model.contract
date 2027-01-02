@@ -543,8 +543,9 @@ shape Recovery
   revision: number
   queued: QueuedReply[]
   typedGoals: QueuedReply[]
-  // Ids of sends that failed or are unconfirmed.
+  // Send ids. A failed one is in both.
   doubted: string[]
+  ended: string[]
   ready: bool
   hasOthers: bool
   id: string
