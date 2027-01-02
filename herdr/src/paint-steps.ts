@@ -1,11 +1,11 @@
 import { div } from 'gpui-kit'
-import type { Context, Element, Entity, ViewClass } from 'gpui-kit'
+import type { Context, Element, Entity } from 'gpui-kit'
 import { paneContext, rowContext, type PaneContext } from './paint-context'
 import { RowEnds } from './paint-row-ends'
-import { RowView } from './paint-row-view'
 import { LOOK_TICK_MS } from './status-look'
 import { ClickRun } from '../../core/view/click-run'
 import { ClickStart } from './row-lock'
+import { RowViews } from './paint-row-views'
 import type { Page, PageRow, PageWork, PaneWork } from './paint-page'
 import { StepTries, waitAfter } from './step-tries'
 
@@ -41,11 +41,6 @@ const PANE = 'the pane itself'
 /** How often the pane asks for a draw Herdr cut off again before it goes on without the rows that did not finish. */
 const MOST_DRAWS_AGAIN = 3
 
-/** gpui-kit's types declare `cx.new` as a constructor of the context, though it is a method. */
-type MakesViews = { new: (Class: ViewClass, props: unknown) => Entity }
-const newView = (cx: Context, Class: ViewClass, props: unknown): Entity =>
-  (cx as unknown as MakesViews).new(Class, props)
-
 /**
  * Works out each page in a timer's step, which Herdr gives 500 ms, and draws the last finished one. Herdr stops a draw
  * past 50 ms and shows an error over the pane, so a draw only makes elements, and each row has a view of its own. A
@@ -58,7 +53,7 @@ export class PaneSteps {
   private latest: Latest | null = null
   /** The page on screen, or null before the first one. */
   onScreen: Page | null = null
-  private readonly rows = new Map<string, Entity>()
+  private readonly views = new RowViews(key => this.drawRow(key))
   /** What each row's last finished draw was, which is what it shows. */
   private readonly shows = new Map<string, PageRow['draw']>()
   private readonly tries = new StepTries()
@@ -89,8 +84,6 @@ export class PaneSteps {
   private isDrawAgainSet = false
   /** The rows whose draws did not finish when the pane went on without them. */
   private readonly stuck = new Set<string>()
-  /** The views of rows that got a new one, which the pane may still show. */
-  private replaced: Entity[] = []
   private readonly ends = new RowEnds()
   /** Whether an event on a row is running, whose tasks and text fields would end with the row. A draw clears a cut one's. */
   isInRow = false
@@ -325,7 +318,7 @@ export class PaneSteps {
   }
 
   private viewOf(key: string): Entity {
-    const view = this.rows.get(key)
+    const view = this.views.get(key)
     if (view === undefined) throw new Error(`no view for the row ${key}`)
     return view
   }
@@ -456,19 +449,20 @@ export class PaneSteps {
     const draws = new Map(page.rows.map(row => [row.key, row.draw]))
     const changed = [...draws].flatMap(([key, draw]) => (this.isDrawnBy(key, draw) ? [] : [key]))
     const wasPaneDrawn = this.latest?.undrawn.has(PANE) !== true
-    for (const key of changed) {
-      const kept = this.rows.get(key)
-      const isStuck = wasPaneDrawn && this.stuck.has(key)
-      if (kept && isStuck) this.replaced.push(kept)
-      if (kept && !isStuck) cx.notify(kept)
-      else this.rows.set(key, newView(cx, RowView, { draw: () => this.drawRow(key) }))
-    }
+    if (wasPaneDrawn) this.views.releaseReplaced()
+    for (const key of changed) this.views.drawAnew(key, wasPaneDrawn && this.stuck.has(key), cx)
+    const onScreen = new Set(this.onScreen?.rows.map(row => row.key))
+    this.releaseUnless(key => draws.has(key) || onScreen.has(key))
     const undrawn = new Set([PANE, ...changed])
     const isAllNew = changed.length === draws.size
     this.latest = { page, draws, undrawn, isDrawn: false, isAllNew, leaving: [] }
     this.tries.finished(page.isShort)
     cx.notify()
-    if (!this.work.isChecking()) for (const row of page.rows) this.ends.set(row, () => this.rows.get(row.key), cx)
+    if (!this.work.isChecking()) for (const row of page.rows) this.ends.set(row, () => this.views.get(row.key), cx)
+  }
+
+  private releaseUnless(isShown: (key: string) => boolean): void {
+    for (const key of this.views.releaseUnless(isShown)) this.shows.delete(key)
   }
 
   private isDrawnBy(key: string, draw: PageRow['draw']): boolean {
@@ -492,13 +486,8 @@ export class PaneSteps {
       return this.setStep(cx)
     }
     this.tries.starts('drew', cx)
-    for (const [key, view] of this.rows) {
-      if (latest.draws.has(key)) continue
-      this.rows.delete(key)
-      this.shows.delete(key)
-      view.release()
-    }
-    for (const view of this.replaced.splice(0)) view.release()
+    this.releaseUnless(key => latest.draws.has(key))
+    this.views.releaseReplaced()
     for (const held of undrawn.size === 0 ? latest.leaving : []) {
       this.going.delete(held)
       held.release()
@@ -522,14 +511,14 @@ export class PaneSteps {
 
   /**
    * Asks again for the draws Herdr cut off. After a few of them `drew` goes on without those rows, so one row cannot hold
-   * back every later page. Each such row gets a new view with the next page, whose sizes Herdr reports again. The
-   * page after one the pane never drew keeps its views, since only a finished draw of the pane lets go of a replaced one.
+   * back every later page. Each such row gets a new view with the next page, whose sizes Herdr reports again. A page
+   * after one the pane never drew keeps its views, since the one on screen may still show the view before.
    */
   private drawAgain(cx: Context): void {
     this.isDrawAgainSet = false
     if (!this.isUndrawn) return
     for (const key of this.latest?.undrawn ?? []) {
-      const view = this.rows.get(key)
+      const view = this.views.get(key)
       if (view) cx.notify(view)
     }
     cx.notify()
