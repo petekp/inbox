@@ -2,14 +2,33 @@ import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { isOpenRow } from './blocks'
 import type { Block, BodyLine, Button, RowBlock } from './blocks'
 import { HOLD_MS, NEXT_FRAME_MS } from './block-glide'
-import { addedId, addedLinesId, droppedId } from './heights'
+import { addedId, addedLinesId, droppedId, droppedLinesId } from './heights'
 import type { Sizes } from './heights'
 
-/** A run of body lines a row added, by `bodyKey`, and when. */
-export type AddedLines = { keys: string[]; at: number; cameAt: number }
+/**
+ * A run of body lines a row added, by `bodyKey`, and when. `later` says the run grew at its end while its box opened,
+ * as when Explain follows "Something else" at once: how many lines it had before, and when it grew.
+ */
+export type AddedLines = { keys: string[]; at: number; cameAt: number; later?: { from: number; cameAt: number } }
 
-/** A run of body lines a row dropped, where they were in its body, the buttons they draw, the keys of the lines it kept, and when. */
-export type DroppedLines = { lines: BodyLine[]; buttons: Button[]; at: number; keys: string[]; leftAt: number }
+const comesUntil = (a: AddedLines): number => (a.later?.cameAt ?? a.cameAt) + LINE_COMES_MS
+
+/**
+ * A run of body lines a row dropped, where they were in its body, the buttons they draw, the keys of the lines it kept,
+ * and when. `wasOpening` says the box they opened as they were added had not rested yet, so they leave in that box.
+ */
+export type DroppedLines = {
+  lines: BodyLine[]
+  buttons: Button[]
+  at: number
+  keys: string[]
+  leftAt: number
+  wasOpening: boolean
+}
+
+/** The names of the box a run of dropped lines leaves in, and of the lines in it. */
+export const droppedBox = (d: DroppedLines, id: string): { box: string; lines: string } =>
+  d.wasOpening ? { box: addedId(id), lines: addedLinesId(id) } : { box: droppedId(id), lines: droppedLinesId(id) }
 
 /** An open row's body as a draw leaves it for the next one to compare with. */
 export type DrawnBody = Pick<RowBlock, 'body' | 'buttons'> & { hasField: boolean }
@@ -49,24 +68,34 @@ function stepAdded(
   isAtOnce: boolean,
 ): AddedLines | null {
   if (isAtOnce) return null
-  if (was && now < was.cameAt + LINE_COMES_MS && addedAt(keys, was) >= 0) return was
-  if (last === undefined || keys.length <= last.length) return null
+  const isOpening = was !== undefined && now < comesUntil(was) && addedAt(keys, was) >= 0
+  const isLonger = last !== undefined && keys.length > last.length
+  if (isOpening && !isLonger) return was
+  if (!isLonger) return null
   let head = 0
   while (head < last.length && keys[head] === last[head]) head++
   let tail = 0
   while (tail < last.length - head && keys[keys.length - 1 - tail] === last[last.length - 1 - tail]) tail++
 
-  return head + tail < last.length ? null : { keys: keys.slice(head, keys.length - tail), at: head, cameAt: now }
+  if (head + tail < last.length) return isOpening ? was : null
+  const run = { keys: keys.slice(head, keys.length - tail), at: head, cameAt: now }
+  if (!isOpening) return run
+  const isAtEnd = head === was.at + was.keys.length
+
+  return isAtEnd
+    ? { ...was, keys: [...was.keys, ...run.keys], later: { from: was.later?.from ?? was.keys.length, cameAt: now } }
+    : was
 }
 
 /**
  * The lines an open row dropped from its body at `now`, after `was`, given the body lines it drew last, `last`, and
  * the keys of its lines now, `keys`: one run of lines between the lines it kept, as the line a question holds up that
  * goes when the agent closes it while its Reply field is open, or the lines "Show less" folds. A draw that takes heights
- * at once draws none.
+ * at once draws none. `opening` is the run the row added last, while its box opens.
  */
 function stepDropped(
   was: DroppedLines | undefined,
+  opening: AddedLines | undefined,
   last: DrawnBody | undefined,
   keys: string[],
   now: number,
@@ -84,7 +113,10 @@ function stepDropped(
   if (head + tail < keys.length) return null
   const lines = last.body.slice(head, last.body.length - tail)
 
-  return { lines, buttons: last.buttons, at: head, keys, leftAt: now }
+  const wasOpening =
+    opening !== undefined && now < comesUntil(opening) && lines.map(bodyKey).join('\n') === opening.keys.join('\n')
+
+  return { lines, buttons: last.buttons, at: head, keys, leftAt: now, wasOpening }
 }
 
 /**
@@ -104,14 +136,14 @@ export function stepBodies(blocks: Block[], last: Bodies, now: number, isAtOnce:
     const hasField = b.field !== null
     bodies.set(b.id, { body: b.body, buttons: b.buttons, hasField })
     const comesAtOnce = isAtOnce || (lastBody !== undefined && lastBody.hasField !== hasField)
-    const d = stepDropped(last.dropped.get(b.id), lastBody, keys, now, comesAtOnce)
+    const d = stepDropped(last.dropped.get(b.id), last.added.get(b.id), lastBody, keys, now, comesAtOnce)
     if (d) return (dropped.set(b.id, d), { ...b, droppedLines: d })
     const a = stepAdded(last.added.get(b.id), lastBody?.body.map(bodyKey), keys, now, comesAtOnce)
     if (a) added.set(b.id, a)
     return a ? { ...b, addedLines: a } : b
   })
   const ends = [
-    ...[...added.values()].flatMap(a => [a.cameAt + NEXT_FRAME_MS, a.cameAt + LINE_COMES_MS]),
+    ...[...added.values()].flatMap(a => [(a.later ?? a).cameAt + NEXT_FRAME_MS, comesUntil(a)]),
     ...[...dropped.values()].flatMap(d => [d.leftAt + NEXT_FRAME_MS, d.leftAt + HOLD_MS, d.leftAt + DROPPED_MS]),
   ]
 
@@ -126,7 +158,9 @@ export const addedRise = (r: RowBlock, now: number, heights: Sizes): number =>
 
 /** How far a row's measured rest is over the height it moves to while the box of the lines it dropped shuts. */
 export const droppedDrop = (r: RowBlock, now: number, heights: Sizes): number =>
-  r.droppedLines !== undefined && now >= r.droppedLines.leftAt + HOLD_MS ? (heights.get(droppedId(r.id)) ?? 0) : 0
+  r.droppedLines !== undefined && now >= r.droppedLines.leftAt + HOLD_MS
+    ? (heights.get(droppedBox(r.droppedLines, r.id).box) ?? 0)
+    : 0
 
 /** The body lines an open row draws: its own, with the lines it dropped where they were, while they leave. */
 export function withDropped(r: RowBlock, lines: BodyLine[]): BodyLine[] {

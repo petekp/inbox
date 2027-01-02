@@ -47,12 +47,18 @@ export function rowEl(r: RowBlock, p: Paint): Element {
   const beside = isAgeUnder ? [] : ageEls(r, shown, swap, p, widestAge ?? 0)
   const fill = ROW_FILL
   const isMeasuring = ageFit === 'measuring'
-  const title = titleTextEl(swap?.isTitleSwapped ? shown : r, p, titleColorOf(r, p))
+  const isOtherTitle = isAnswerLine(shown) !== isAnswerLine(r)
+  const title = titleTextEl(isOtherTitle ? shown : r, p, titleColorOf(r, p))
   const line = h_flex()
     .id(`title ${r.id}`)
     .items_start()
     .when(!r.isAtEdge, e => e.child(r.icon ? iconEl(r, r.icon, t) : shownMark))
-    .child(titleBoxEl(r, unseenWhile(isMeasuring, swap?.isTitleSwapped ? swapFadeEl(swap, title) : title)))
+    .child(
+      titleBoxEl(
+        r,
+        unseenWhile(isMeasuring, swap?.isTitleSwapped ? swapFadeEl({ ...swap, ...swap.title }, title) : title),
+      ),
+    )
     .when(ageFit !== null, e => e.child(widestWordEl(r, p)))
     .when(shown.age !== null, e => e.child(widestAgeEl(r, p)))
     .children(beside.map(a => unseenWhile(isMeasuring, a)))

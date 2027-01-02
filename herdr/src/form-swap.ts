@@ -12,6 +12,7 @@ import type { RowTrack } from '../../core/view/row-motion'
 import { isAnswerLine, isOpenRow, isSettledRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
 import { isBackTo } from './form-back'
+import { isRewritten } from './rewritten-row'
 import { NEXT_FRAME_MS } from './block-glide'
 import { spaceNow } from './panel-space'
 import type { PanelSpace } from './panel-space'
@@ -36,7 +37,8 @@ import type { PanelStep } from './panel-steps'
  * row's box under its title measured in that draw, which is still the old form's. `inWait` is the draw that set how
  * long the new form's lines wait, `from`, and that wait, `ms`: until the row's box is nearly at the new form's height,
  * so the edge of a box still growing never cuts them. It is null until a draw after `inAt` has the new form's measured
- * height, or `MEASURE_WAIT_MS` has passed. `isPressed` says a press ended that wait, as `pressSwap` does, so the lines
+ * height, or `MEASURE_WAIT_MS` has passed. `titleMs` is the shorter wait of a title that changes with them, for its own
+ * box alone, so the row names itself while the space under its title still opens. `isPressed` says a press ended that wait, as `pressSwap` does, so the lines
  * show at once. `isBack` says the change turned back to the lines it left while they still faded out, so they show
  * again at once, an open form's panel included. `isFaint` says the change came in a draw that follows the person's
  * input, as Dismiss or Undo shown at the press, so the new form's lines show at `FAINT_OPACITY` while they wait, as
@@ -57,7 +59,7 @@ export type FormSwap = {
   panelShown: number
   isUnderAtRest: boolean
   restIn: number | undefined
-  inWait: { from: number; ms: number; isPressed?: true } | null
+  inWait: { from: number; ms: number; titleMs: number; isPressed?: true } | null
   isBack?: true
   isFaint: boolean
 }
@@ -65,7 +67,7 @@ export type FormSwap = {
 /**
  * How a row's lines under its title, and its mark, age and title when `isMarkFaded`, `isAgeSwapped` and `isTitleSwapped` say, draw while it
  * changes form: `from`'s in place of its own while they fade out, and the opacity of what it draws, with the length of
- * its fade. `panel` is the opacity `from`'s panel keeps while it fades out with them, when it showed less than whole,
+ * its fade. `title` is how a title that changes with them draws. `panel` is the opacity `from`'s panel keeps while it fades out with them, when it showed less than whole,
  * and null otherwise. `isUnderAtRest` says the status under `from`'s buttons takes no fade of its own. `isWaiting` says
  * the lines of the form it takes wait for the row's space, at `waitShownOf`.
  */
@@ -76,6 +78,7 @@ export type SwapMotion = {
   isTitleSwapped: boolean
   opacity: number
   fadeMs: number
+  title: { opacity: number; fadeMs: number }
   panel: number | null
   isUnderAtRest: boolean
   isWaiting: boolean
@@ -134,7 +137,8 @@ const keepsResult = (was: RowBlock, b: RowBlock): boolean =>
  * `isUnderAtRest`, and whether the draw follows the person's input to the row, `isInput`. A change that turns back while its lines still fade
  * out, to a form that draws the same lines, fades them back in at once. A form that comes back with other lines, as a
  * question the agent records again with new answers does, waits until the old lines have faded and its space is nearly
- * open, as any other change does, so the box still growing to hold it never cuts its lines.
+ * open, as any other change does, so the box still growing to hold it never cuts its lines. An open row the agent
+ * rewrites (`isRewritten`) changes its lines the same way.
  */
 export function stepSwap(
   last: FormSwap | null,
@@ -148,7 +152,9 @@ export function stepSwap(
   if (b.kind !== 'row' || was?.kind !== 'row') return null
   const live = last !== null && now < endsAt(last) ? last : null
   const isSettled = isSettledRow(b)
-  if (isSettled === (live ? live.isSettled : isSettledRow(was))) return live
+  const isFormKept = isSettled === (live ? live.isSettled : isSettledRow(was))
+  const isRewrite = isFormKept && live?.inAt !== null && isRewritten(was, b)
+  if (isFormKept && !isRewrite) return live
   if (live === null && keepsResult(was, b)) return null
   if (live?.inAt === null) {
     if (isBackTo(live, b))
@@ -158,7 +164,7 @@ export function stepSwap(
         showsAt: now,
         inAt: now - NEXT_FRAME_MS,
         isOpenForm: isOpenRow(b),
-        inWait: { from: now, ms: 0 },
+        inWait: { from: now, ms: 0, titleMs: 0 },
         isBack: true,
       }
     return {
@@ -221,7 +227,7 @@ export function closeAfterTurnBack(
 }
 
 /** The change with `leftAt` set in the first draw after `since`, which starts its old lines' fade, timing `showsAt`. */
-const leaveSwap = (s: FormSwap | null, now: number): FormSwap | null =>
+export const leaveSwap = (s: FormSwap | null, now: number): FormSwap | null =>
   s !== null && s.inAt === null && s.leftAt === null && now > s.since
     ? { ...s, leftAt: now, showsAt: now + leaveFaintMs(s.fromShown) }
     : s
@@ -230,12 +236,27 @@ const leaveSwap = (s: FormSwap | null, now: number): FormSwap | null =>
  * The change with its new form's first draw set, once the row draws that form, `drawn`, and its old lines have faded,
  * with the height the part of the row's box under its title measured then, `rest`.
  */
-export function takeSwap(last: FormSwap | null, drawn: Block, now: number, rest: number | undefined): FormSwap | null {
-  const s = leaveSwap(last, now)
+export function takeSwap(s: FormSwap | null, drawn: Block, now: number, rest: number | undefined): FormSwap | null {
   const isTaken = s !== null && s.inAt === null && now >= s.showsAt && isSettledRow(drawn) === s.isSettled
 
   return isTaken ? { ...s, inAt: now, restIn: rest, isOpenForm: drawn.kind === 'row' && isOpenRow(drawn) } : s
 }
+
+/** Whether the part of the row's box under its title, `rest`, has measured the form a change takes, or has had its time to. */
+function isFormMeasured(s: FormSwap, rest: number | undefined, now: number): boolean {
+  if (s.inAt === null || now <= s.inAt) return false
+  const isNewHeight =
+    rest === undefined || s.restIn === undefined ? rest !== s.restIn : Math.abs(rest - s.restIn) > HEIGHT_SPRING.epsilon
+
+  return isNewHeight || now >= s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS
+}
+
+/**
+ * Whether a row Undo opens again has yet to measure its open form, so its box has no new height to go to. A row that
+ * closes for it keeps its height until then, so both boxes start to move in one draw however slow the draws are.
+ */
+export const isReopenUnmeasured = (s: FormSwap | null, rest: number | undefined, now: number): boolean =>
+  s !== null && !s.isSettled && s.isBack !== true && s.inWait === null && !isFormMeasured(s, rest, now)
 
 /**
  * The change with the wait of its new form's lines set, in the first draw after `inAt` where the part of
@@ -252,13 +273,9 @@ export function waitSwap(
   now: number,
   titleMs: number,
 ): FormSwap | null {
-  if (s?.inAt === null || s?.inAt === undefined || s.inWait !== null || now <= s.inAt) return s
-  const isNewHeight =
-    rest === undefined || s.restIn === undefined ? rest !== s.restIn : Math.abs(rest - s.restIn) > HEIGHT_SPRING.epsilon
-  const isMeasured = isNewHeight || now >= s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS
-  if (!isMeasured) return s
+  if (s === null || s.inWait !== null || !isFormMeasured(s, rest, now)) return s
 
-  return { ...s, inWait: { from: now, ms: Math.max(titleMs, enterDelayMs(space.to, spaceNow(space, now))) } }
+  return { ...s, inWait: { from: now, ms: Math.max(titleMs, enterDelayMs(space.to, spaceNow(space, now))), titleMs } }
 }
 
 /**
@@ -271,7 +288,7 @@ export function pressSwap(s: FormSwap | null, isPressed: boolean, now: number): 
   const isWaiting =
     s !== null && s.inAt !== null && s.inAt < now && (s.inWait === null || now < s.inWait.from + s.inWait.ms)
 
-  return isPressed && isWaiting ? { ...s, inWait: { from: now, ms: 0, isPressed: true } } : s
+  return isPressed && isWaiting ? { ...s, inWait: { from: now, ms: 0, titleMs: 0, isPressed: true } } : s
 }
 
 /** Until when a row that changes form holds its height: through its old lines' fade and its new form's first draw. */
@@ -294,30 +311,35 @@ export function swapMotion(s: FormSwap | null, now: number): SwapMotion | null {
   const { from, isMarkFaded, isAgeSwapped, isTitleSwapped } = s
   if (s.inAt === null) {
     const panel = s.panelShown < 1 ? s.panelShown : null
+    const leaving = { opacity: now === s.since ? s.fromShown : 0, fadeMs: LEAVE_FADE_MS }
 
     return {
       from,
       isMarkFaded,
       isAgeSwapped,
       isTitleSwapped,
-      opacity: now === s.since ? s.fromShown : 0,
-      fadeMs: LEAVE_FADE_MS,
+      ...leaving,
+      title: leaving,
       panel,
       isUnderAtRest: s.isUnderAtRest,
       isWaiting: false,
     }
   }
-  const isWaiting = s.inWait === null || now < s.inWait.from + s.inWait.ms
+  const isWaitingFor = (ms: number): boolean => s.inWait === null || now < s.inWait.from + ms
+  const isWaiting = isWaitingFor(s.inWait?.ms ?? 0)
   const isFaint = now >= faintFrom(s)
-  const fadeMs = s.inWait?.isPressed ? 0 : isWaiting ? (isFaint ? FAINT_FADE_MS : 0) : ENTER_FADE_MS
+  const shown = (waits: boolean) => ({
+    opacity: waits ? waitShownOf(s, now) : 1,
+    fadeMs: s.inWait?.isPressed ? 0 : waits ? (isFaint ? FAINT_FADE_MS : 0) : ENTER_FADE_MS,
+  })
 
   return {
     from: null,
     isMarkFaded,
     isAgeSwapped,
     isTitleSwapped,
-    opacity: isWaiting ? waitShownOf(s, now) : 1,
-    fadeMs,
+    ...shown(isWaiting),
+    title: shown(isWaitingFor(s.inWait?.titleMs ?? 0)),
     panel: null,
     isUnderAtRest: false,
     isWaiting,
@@ -332,7 +354,7 @@ export const swapTimes = (s: FormSwap | null): number[] =>
         s.since + NEXT_FRAME_MS,
         s.showsAt,
         ...(s.inAt === null ? [] : [s.inAt + NEXT_FRAME_MS, s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS]),
-        ...(s.inWait === null ? [] : [s.inWait.from + s.inWait.ms, endsAt(s)]),
+        ...(s.inWait === null ? [] : [s.inWait.from + s.inWait.titleMs, s.inWait.from + s.inWait.ms, endsAt(s)]),
       ]
 
 /**

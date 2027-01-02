@@ -82,6 +82,9 @@ const copyEl = (key: string, text: string, p: Paint): Element =>
     .on_size_change(p.sizeReport(key, true))
     .child(text)
 
+/** How much of an answered row's line the answer takes at most, so some of the question after it can still be read. */
+const LONGEST_ANSWER_SHARE = '66%'
+
 /**
  * An answered row's line: what the person chose, then, muted and cut where the line ends, what the row asked. While what
  * they chose reads another step of its message's way, the words fade from the one to the other. Null for any other row.
@@ -97,7 +100,7 @@ function answerLineEl(r: TitledBlock, p: Paint): Element | null {
     .child(change?.line ?? label)
   const answer = div()
     .flex_none()
-    .max_w_full()
+    .max_w(asked === null ? '100%' : LONGEST_ANSWER_SHARE)
     .child(change ? fadedLabel(words, name, change, p) : words)
   const question =
     asked === null ? [] : [div().flex_1().min_w(0).pl(CONTROL_GAP).truncate().text_color(p.t.muted).child(asked)]

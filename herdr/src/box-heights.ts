@@ -17,7 +17,7 @@ import { warningBoxId, warningRise } from './warning-line'
 
 /**
  * The height a row's title box moves to: the title's measured height while the row is open or holds its height, which
- * is undefined until its first measure, and never under the height its short form rests at. Else that height, which
+ * is undefined until its first measure, and never under the height its short form rests at, except while a reopening row has yet to measure. Else that height, which
  * is undefined until the whole title is measured (`shortTitleOf`), or its measure in the draw after a page formed.
  */
 export const titleHeightOf = (r: TitledBlock, p: Paint): number | undefined => {
@@ -26,7 +26,9 @@ export const titleHeightOf = (r: TitledBlock, p: Paint): number | undefined => {
   const measured = p.heights.get(titleId(r.id))
   if (!isTitleOpen(r) && m?.isHeightHeld !== true) return p.heights.wasForming ? (measured ?? rest) : rest
 
-  return measured === undefined || rest === undefined ? measured : Math.max(measured, rest)
+  return measured === undefined || rest === undefined || m?.isReopenUnmeasured === true
+    ? measured
+    : Math.max(measured, rest)
 }
 
 /**

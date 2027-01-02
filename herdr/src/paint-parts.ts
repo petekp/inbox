@@ -224,7 +224,7 @@ export const buttonsEl = (
   const quietAtEnd = others.slice(firstLines.length)
 
   const otherEl = (b: Button) => {
-    const el = buttonEl(b, p, inertOf(b), true).when(areWidthsRead, e =>
+    const el = buttonEl(b, p, inertOf(b), true).when(room !== undefined && !isAnyTimed, e =>
       e.on_size_change(p.sizeReport(buttonWidthKey(b), true)),
     )
 

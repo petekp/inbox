@@ -12,6 +12,7 @@ const FADE_PREFIXES = [
   'age ',
   'warning ',
   'added ',
+  'later ',
   'dropped ',
   'text field ',
   'count ',

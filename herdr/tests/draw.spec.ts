@@ -3,7 +3,6 @@ import { expect, test } from 'bun:test'
 import { rowKeyPlan } from '../../core/view/action-plan'
 import { CLEAR_FINISHED_ID, prMarkId, prThreadId, RANK_AGAIN_ID } from '../../core/view/pr-rows'
 import { rankAgainPlan } from '../../core/view/pr-order'
-import { CONTROLS_COPY } from '../../core/view/row-controls'
 import { STOPPED_REASON } from '../../core/view/rows'
 import type { RowView } from '../../core/view/rows'
 import { demoSession } from '../../core/view/demo'
@@ -25,11 +24,11 @@ import { helpVersionOf } from '../src/screen'
 import { freshUi } from '../../core/view/ui-controller-types'
 import { HERDR_LOOK, lookUiOf } from '../src/controller'
 import { AGENT, NOW, demoEnvelopeText, demoScreen, finishedScreen, uiOn } from './fixtures'
-import { plannedLabels } from './planned-labels'
+import { drawnLines, plannedLines } from './planned-labels'
 
 const rowsOf = (blocks: Block[]) => blocks.filter((b): b is RowBlock => b.kind === 'row')
 
-test('a selected row has every button of the shared key plan once, and the ones that wait keep their place in it', () => {
+test('a selected row has every button of the shared key plan once, in the places the shared row controls give', () => {
   const screen = demoScreen()
   const { view } = screen
   const rows = [...view.needsYou.questions, ...view.needsYou.tasks, ...view.findings.rows].filter(
@@ -43,12 +42,7 @@ test('a selected row has every button of the shared key plan once, and the ones 
         optionsShown: isAllShown ? [row.id] : [],
       })
       const drawn = rowsOf(tabBlocks(screen, ui)).find(b => b.id === row.id)!
-      const planned = plannedLabels(ui, view, row)
-      const added = Object.values(CONTROLS_COPY)
-      const labels = drawn.buttons.map(b => (b.label === CONTROLS_COPY.explainMore ? 'Explain' : b.label))
-      const quiet = ['Reply', 'Explain', 'Dismiss']
-      expect(labels.filter(l => !added.includes(l)).sort()).toEqual([...planned].sort())
-      expect(labels.filter(l => quiet.includes(l))).toEqual(planned.filter(l => quiet.includes(l)))
+      expect(drawnLines(drawn)).toEqual(plannedLines(ui, view, row, true))
     }
 })
 

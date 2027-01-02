@@ -16,11 +16,11 @@ import { bodyLineEl } from './paint-body-line'
 import { controlsOpening, fieldEl } from './paint-field'
 import { panelFadeEl } from './paint-panel-fade'
 import { boxOpensAt, fadeEl } from './paint-parts'
-import { addedLinesEls } from './paint-row-lines'
+import { addedLinesEls, endsInAdded } from './paint-row-lines'
 import { openFromLineEl } from './paint-source-line'
 import { padOf } from './paint-gaps'
 import { fitEl } from './paint-space'
-import { BOX_RADIUS } from './paint-theme'
+import { BOX_RADIUS, CONTROL_GAP } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { resultTintOf } from './paint-title-tint'
 import { controlLineEl } from './paint-control-lines'
@@ -63,7 +63,7 @@ const NO_BUTTONS = { above: 0, buttons: [] }
  * A row's body lines, each `partGap` under the part above, from `titleEnd`, the title's last part. The stopped
  * warning's box, from `warn`, goes above the first line of buttons. Returns the lines, the last part they draw and
  * whether they hold the warning's box. Each line is one of the panel's `parts`. `endGap` is the space under a line of
- * buttons that ends the row.
+ * buttons that ends the row. A last line of buttons with a status under it goes in the box of `controlsKey`.
  */
 function bodyEls(
   from: RowBlock,
@@ -74,11 +74,14 @@ function bodyEls(
   titleEnd: RowPart,
   warn: (gap: number, gapBelow: number) => Element | null,
   endGap: number | undefined,
+  controlsKey: string | null,
   parts: PanelParts,
 ): { els: Element[]; end: RowPart; isWarned: boolean } {
   const shown = withDropped(from, from.body)
   const dropped = shown === from.body ? null : (from.droppedLines ?? null)
   const width = contentWidth(from, p)
+  const isTrimmedByBox = dropped === null && endsInAdded(from, shown)
+  const endTrim = endGap === undefined ? 0 : endGap - CONTROL_GAP
   let end = titleEnd
   let isWarned = false
   const els = shown.map((l, n) => {
@@ -92,8 +95,16 @@ function bodyEls(
     if (!isButtons) return [parts.el(name, [bodyLineEl(l, above, p, x, isSelected)])]
     const isDropped = dropped?.lines.includes(l) === true
     const buttons = isDropped ? dropped.buttons : from.buttons
-    const place = { left: x.text, above, width, endGap: n === shown.length - 1 ? endGap : undefined }
-    const el = controlLineEl(l, buttons, place, p, isInert || isDropped)
+    const isLast = n === shown.length - 1
+    const line = (gap: number) =>
+      controlLineEl(
+        l,
+        buttons,
+        { rowId: from.id, left: x.text, above: gap, width, endGap: isLast && !isTrimmedByBox ? endGap : undefined },
+        p,
+        isInert || isDropped,
+      )
+    const el = isLast && controlsKey !== null ? controlsBoxEl(controlsKey, above, line(0), p) : line(above)
     const ids = new Set([...(l.optionIds ?? []), l.endId])
 
     return [
@@ -102,8 +113,17 @@ function bodyEls(
     ]
   })
 
-  return { els: addedLinesEls(from, shown, els, p, isInert), end, isWarned }
+  return { els: addedLinesEls(from, shown, els, p, isInert, endTrim), end, isWarned }
 }
+
+/**
+ * The open row's text field, or the line of buttons it takes the place of, `above` under the part above, in one box
+ * whose height springs between the two, so the status under them glides.
+ */
+const controlsBoxEl = (key: string, above: number, el: Element, p: Paint): Element =>
+  div()
+    .pt(above)
+    .child(fitEl(key, p, v_flex().py(CONTROL_REACH_PT).child(el)).my(-CONTROL_REACH_PT))
 
 function replyField(row: RowBlock, p: Paint, isInert: boolean) {
   const { field } = row
@@ -141,19 +161,19 @@ export function panelEl(
   const parts = new PanelParts(r.id, p)
   const under = underOf(r, from, m, p)
   const endGap = under ? undefined : LINE_LEADING_PT
-  const body = bodyEls(from, r.isSelected, p, x, isInert, titleEnd, warn, from.field ? undefined : endGap, parts)
+  const linesAbove = from.body.length - (from.field ? 0 : 1)
+  const controlsKey = `row controls ${r.id} ${linesAbove}`
+  const buttonsKey = under && !from.field ? controlsKey : null
+  const buttonsEndGap = from.field ? undefined : endGap
+  const body = bodyEls(from, r.isSelected, p, x, isInert, titleEnd, warn, buttonsEndGap, buttonsKey, parts)
   const warning = from.field && !body.isWarned ? warn(partPt(body.end, 'field'), partPt('status', 'field')) : null
   const field = replyField(from, p, isInert)
   const fieldGap = warning ? 0 : partPt(body.end, 'field')
   const fieldLine = (f: Field) => {
-    const key = `row controls ${r.id}`
-    const opening = controlsOpening(key, m?.field ?? null, p, isInert, under !== null)
+    const opening = controlsOpening(controlsKey, m?.field ?? null, p, isInert, under !== null)
     const el = fieldEl(f, p, x.text, isInert, opening, r.id, BOX_RADIUS)
-    if (!under) return el.pt(fieldGap).mb(LINE_LEADING_PT)
 
-    return div()
-      .pt(fieldGap)
-      .child(fitEl(key, p, v_flex().py(CONTROL_REACH_PT).child(el)).my(-CONTROL_REACH_PT))
+    return under ? controlsBoxEl(controlsKey, fieldGap, el, p) : el.pt(fieldGap).mb(LINE_LEADING_PT)
   }
   const els = [
     ...body.els,

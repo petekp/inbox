@@ -23,7 +23,7 @@ export const isLockable = (button: Button): boolean =>
   (button.does.is === 'press' && button.does.kind !== 'local' && !isUndo(button)) ||
   (button.does.is === 'view' && 'putOff' in button.does.change)
 
-const asksOf = (row: RowBlock): Asks => ({
+export const asksOf = (row: RowBlock): Asks => ({
   title: row.title,
   answers: JSON.stringify(
     row.buttons.flatMap(({ id, role, does, emphasis }) =>
@@ -32,7 +32,8 @@ const asksOf = (row: RowBlock): Asks => ({
   ),
 })
 
-const isSameAsk = (was: Asks, now: Asks): boolean => was.title === now.title && was.answers === now.answers
+/** Whether two draws of a row ask the same: one title, and answers and steps that send the same. */
+export const isSameAsk = (was: Asks, now: Asks): boolean => was.title === now.title && was.answers === now.answers
 
 /**
  * The lock on the open row of `blocks`, drawn at `now`, or null when no row is open. It holds until the row's opening

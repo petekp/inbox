@@ -12,7 +12,17 @@ import { isReshaped } from './reshape-hold'
 import { choiceTitleHeldUntil, stepTitle, titleGrowsMs, titleMotion } from './title-motion'
 import { pushUnder, stepRowLabel, stepUnder, underFadesAt, underId, underMotion, underPushMs } from './under-line'
 import { prTailMotion, stepPrStatus, stepPrTail } from './pr-status'
-import { pressSwap, stepSwap, swapHoldsUntil, swapMotion, swapPanelSteps, takeSwap, waitSwap } from './form-swap'
+import {
+  isReopenUnmeasured,
+  leaveSwap,
+  pressSwap,
+  stepSwap,
+  swapHoldsUntil,
+  swapMotion,
+  swapPanelSteps,
+  takeSwap,
+  waitSwap,
+} from './form-swap'
 import type { FormSwap } from './form-swap'
 import { stepWarning } from './warning-line'
 import { fieldOpening, stepFieldWait } from './field-wait'
@@ -35,6 +45,7 @@ type StepBlockContext = {
   isFieldPressed: boolean
   isHolding: boolean
   isGliding: boolean
+  isReopening: boolean
   holdsUntil: number
   closeHoldsUntil: number
   opensRow: boolean
@@ -59,7 +70,7 @@ export function stepTrackedBlock(
   last: Tracked | undefined,
   springId: string | null = null,
 ): { tracked: Tracked; rowMotion: RowMotion; carriesReshape: boolean } {
-  const { now, isFirst, isInput, isPageForming, isAnswer, isFieldPressed, isHolding, isGliding } = ctx
+  const { now, isFirst, isInput, isPageForming, isAnswer, isFieldPressed, isHolding, isGliding, isReopening } = ctx
   const {
     holdsUntil,
     closeHoldsUntil,
@@ -119,14 +130,21 @@ export function stepTrackedBlock(
   const isHeldForLeave = isHolding && track.state === 'closing' && track.since >= holdsUntil - HOLD_MS && !isInputMove
   const rest = heightOf(restId(block.id))
   const swap = takeSwap(
-    swaps.has(block.id) ? (swaps.get(block.id) ?? null) : stepSwap(last?.swap ?? null, last?.block, block, now),
+    swaps.has(block.id)
+      ? (swaps.get(block.id) ?? null)
+      : leaveSwap(stepSwap(last?.swap ?? null, last?.block, block, now), now),
     block,
     now,
     rest,
   )
   const swapsSettledForm = swap?.from.settled != null && block.kind === 'row' && block.settled !== null
   const label = swapsSettledForm ? null : stepRowLabel(last?.label ?? null, last?.block, block, now)
-  const closeHeldUntil = closing === null ? 0 : Math.max(isHeldForLeave ? holdsUntil : 0, panelHeldUntil)
+  const holdsPanelStill = isCloseStart || (last?.panelSpace?.to ?? 0) > 0
+  const isHeldForReopen = isReopening && holdsPanelStill
+  const closeHeldUntil =
+    closing === null
+      ? 0
+      : Math.max(isHeldForLeave ? holdsUntil : 0, isHeldForReopen ? now + NEXT_FRAME_MS : 0, panelHeldUntil)
   const heldUntil = Math.max(
     closeHeldUntil,
     swapHoldsUntil(swap, now),
@@ -234,6 +252,7 @@ export function stepTrackedBlock(
     restFadesAt: spaceFadesAt(restSpace),
     title: titleMotion(title, now),
     isHeightHeld: isHeld,
+    isReopenUnmeasured: isOpen && isReopenUnmeasured(swap, rest, now),
     springId,
     under: underNow && isUnderWithPanel ? { ...underNow, opacity: null } : underNow,
     status: underMotion(status, now),

@@ -151,6 +151,7 @@ test('an answer no host takes by GIVE_UP_MS is taken back, and its row reopens w
 test('two answers close together stay closed while their host applies one, then the other', async () => {
   const { panel, atPress, session, file } = await answered()
   panel.click(nodeOf(panel, 'row d13'))
+  drawnAtNextFrame(panel)
   later(PRESS_GUARD_MS + 1)
   panel.click(buttonOf(panel, 'd13', 'Dismiss'))
   panel.paint()

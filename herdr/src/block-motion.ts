@@ -28,7 +28,8 @@ import type { UndoLeft } from './undo-left'
  * no sooner than the draw after the one that set its target. `title` is
  * how a row's title draws while it moves between its one-line and wrapped forms, null when it draws one. `isHeightHeld`
  * says a closing row keeps its open height, its title's and its panel's, while its panel fades, and while a leaving
- * block holds its space if the close starts in the draw that block starts to leave. `shutForMs` is how long the box of
+ * block holds its space if the close starts in the draw that block starts to leave. `isReopenUnmeasured` says a row Undo
+ * opens again has yet to measure its open form, so its title keeps its height until the rest of the row has its own. `shutForMs` is how long the box of
  * a block that turned back had been springing shut, and `fadeStopsUntil` when the content fade of a row that closes or
  * settles while that fade still rises goes on from where it stopped (`stopFade`). `springId` is what names the block's
  * boxes in place of its id: for a block that moved, new boxes that start from the height they are drawn at, and for its
@@ -65,6 +66,7 @@ export type RowMotion = {
   restFadesAt: number
   title: TitleMotion | null
   isHeightHeld: boolean
+  isReopenUnmeasured: boolean
   springId: string | null
   under: UnderMotion | null
   label: UnderMotion<string> | null

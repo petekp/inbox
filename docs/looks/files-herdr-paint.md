@@ -42,7 +42,7 @@ The `herdr/src/paint-*.ts` files turn the blocks the other Herdr files decide on
 | `herdr/src/line-shares.ts` | Herdr adapter. Turns `fromLineRoom` into how far each part of that line shrinks, which goes first, and which a narrow pane leaves out. |
 | `herdr/src/source-lines.ts` | Herdr adapter. Splits that line where it wraps, from measured hidden copies, so its last line can share its room. |
 | `herdr/src/row-columns.ts` | Herdr adapter. Where a row's parts sit across it: its mark and its text. |
-| `herdr/src/paint-control-lines.ts` | Herdr adapter. `controlLineEl` paints a line of an open row's buttons, with Later at its right end, or an answer on a line of its own, which takes the press across the whole line. |
+| `herdr/src/paint-control-lines.ts` | Herdr adapter. `controlLineEl` paints a line of an open row's buttons, with Later at its right end, which shares the next line with "Something else" when both do not fit, or an answer on a line of its own, which takes the press across the whole line. |
 | `herdr/src/paint-parts.ts` | Herdr adapter. The small parts every block draws with: a button, a row of buttons, a mark, a line of text and a press's result line. |
 | `herdr/src/button-widths.ts` | Herdr adapter. How many of a line's quiet buttons fit beside its last pill, from the widths the buttons last measured (`besidePillCount`), which `buttonsEl` in `herdr/src/paint-parts.ts` reads. |
 | `herdr/src/paint-guard.ts` | Herdr adapter. The guard boxes around an open row's buttons, answers and reply field, which keep a press on or just beside one from the row (`buttonGuardEl`, `edgeGuardEls`, `fieldGuardEl`). |
