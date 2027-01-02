@@ -1,4 +1,4 @@
-import { cellWidth, cutForEllipsis, cutLine, cutToCells } from '../../core/domain/text'
+import { cellWidth, cutForEllipsis, cutLine, cutToCells, graphemesOf } from '../../core/domain/text'
 import { drawnSpans, type DrawnSpan } from '../../core/domain/inline'
 import { spanLines } from '../../core/view/span-lines'
 import type { Style } from './panel'
@@ -40,38 +40,38 @@ const TRAILING_SEPARATOR = / ·$/
 /** The spaces a line may break at: all but the no-break space. */
 const BREAKS = /[^\S\xa0]+/
 
+/** `word` in pieces of at most `width` cells, or of one character where not even that fits. */
+function wordPieces(word: string, width: number): string[] {
+  const pieces: string[] = []
+  let rest = word
+  while (rest !== '' && cellWidth(rest) > width) {
+    const piece = cutToCells(rest, width) || (graphemesOf(rest)[0] ?? rest)
+    pieces.push(piece)
+    rest = rest.slice(piece.length)
+  }
+
+  return rest ? [...pieces, rest] : pieces
+}
+
+/** `text` in lines of at most `width` cells, broken at its spaces. A longer word, such as a link, runs on over lines. */
 export function wrapText(text: string, width: number): string[] {
   const out: string[] = []
   for (const paragraph of text.split('\n')) {
     let line = ''
     for (const word of paragraph.split(BREAKS).filter(Boolean)) {
-      const long = cellWidth(word) > width ? cutToCells(word, width - 1) + '…' : word
-      if (line === '') line = word === SEPARATOR ? '' : long
-      else if (cellWidth(line) + 1 + cellWidth(long) <= width) line += ` ${long}`
-      else {
-        out.push(line.replace(TRAILING_SEPARATOR, ''))
-        line = word === SEPARATOR ? '' : long
+      if (line !== '' && cellWidth(line) + 1 + cellWidth(word) <= width) {
+        line += ` ${word}`
+        continue
       }
+      if (line !== '') out.push(line.replace(TRAILING_SEPARATOR, ''))
+      const pieces = word === SEPARATOR ? [] : wordPieces(word, width)
+      line = pieces.pop() ?? ''
+      out.push(...pieces)
     }
     out.push(line.replace(TRAILING_SEPARATOR, ''))
   }
 
   return out
-}
-
-/** `text` with a space in each word wider than `width`, so that `wrapText` breaks the word instead of cutting it. */
-export function withLongWordsBroken(text: string, width: number): string {
-  return text.replace(/(?:\S|\xa0)+/g, word => {
-    const pieces: string[] = []
-    let rest = word
-    while (cellWidth(rest) > width) {
-      const piece = cutToCells(rest, width)
-      pieces.push(piece)
-      rest = rest.slice(piece.length)
-    }
-
-    return [...pieces, rest].join(' ')
-  })
 }
 
 /** `text` wrapped as `wrapText` does, with the words of what the person sent lined up after its arrow. */
@@ -113,7 +113,8 @@ export function fieldKeysLine(labels: { leave: string; submit: string }, at: num
  */
 export function titleLines(title: string, first: number, next: number, maxLines: number): string[] {
   const [head = ''] = wrapText(title, first)
-  const rest = title.trim().split(BREAKS).slice(head.split(BREAKS).length).join(' ')
+  const words = title.trim().split(BREAKS).join(' ')
+  const rest = words.slice(words.indexOf(head) + head.length).trim()
   if (!rest) return [head]
   const after = wrapText(rest, next)
   if (after.length < maxLines) return [head, ...after]
