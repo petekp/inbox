@@ -9,9 +9,12 @@ fn refusedVersion(inbox: Inbox, row: string): string = match first(inbox.prLines
 
 fn saysNotSent(feedback: string, why: string): bool = isNotSent(feedback) and feedback.includes(why)
 
+// Whether a line of the Status that has a button of row `row` says `why`. Each of a step's several PRs says it as its title.
+fn isWhyOnStatusLine(inbox: Inbox, row: string, why: string): bool = inbox.statusRows.filter(s => (saysNotSent(s.failure, why) or saysNotSent(s.title, why)) and s.actions.filter(a => a.key != "" and a.target == row).length > 0).length > 0
+
 // Whether the host's own "Not sent: …" already says `why` for row `row`, among the rows that tab `tab` can draw. The Status
-// draws that line on its open question only, and says why Continue or the goal was not sent in its summary.
-fn isWhyOnRow(inbox: Inbox, tab: string, row: string, statusAsk: string, why: string): bool = why != "" and (((tab != "status" or row == statusAsk) and rowsIn(inbox).filter(r => r.id == row and saysNotSent(r.feedback, why)).length > 0) or (tab != "status" and rowsIn(inbox).map(r => r.comments).flat().filter(c => c.id == row and saysNotSent(c.feedback, why)).length > 0) or (tab == "prs" and inbox.prLines.filter(r => r.id == row and saysNotSent(r.feedback, why)).length > 0) or (tab == "status" and row == "session" and saysNotSent(inbox.statusStop.note, why)) or (tab == "status" and row == "goal" and saysNotSent(inbox.statusSummary, why)))
+// draws that line on its open question and its PRs, and says why Continue or the goal was not sent in its summary.
+fn isWhyOnRow(inbox: Inbox, tab: string, row: string, statusAsk: string, why: string): bool = why != "" and (((tab != "status" or row == statusAsk) and rowsIn(inbox).filter(r => r.id == row and saysNotSent(r.feedback, why)).length > 0) or (tab != "status" and rowsIn(inbox).map(r => r.comments).flat().filter(c => c.id == row and saysNotSent(c.feedback, why)).length > 0) or (tab == "prs" and inbox.prLines.filter(r => r.id == row and saysNotSent(r.feedback, why)).length > 0) or (tab == "status" and isWhyOnStatusLine(inbox, row, why)) or (tab == "status" and row == "session" and saysNotSent(inbox.statusStop.note, why)) or (tab == "status" and row == "goal" and saysNotSent(inbox.statusSummary, why)))
 
 // The Status says under Continue or the goal's name why their messages were not sent.
 fn isSaidInSummary(row: string): bool = ["session", "goal"].includes(row)
