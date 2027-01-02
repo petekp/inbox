@@ -148,8 +148,7 @@ export function refusal(
     if (c.kind === 'held-press') {
       const last = s.lastActions[c.row]
       const isNewerHeld = last?.delivery?.state === 'held' && last.at !== c.at
-      const label = c.at === NOTHING_HELD ? 'Undo' : 'Cancel'
-      if (isNewerHeld) return `This ${label} was for an earlier press, so the newer one still goes.`
+      if (isNewerHeld) return 'That was for an earlier press, so the newer one still goes.'
     }
     if (c.kind === 'expires-at' && now >= c.at) return 'This press is too old to run. Nothing was sent.'
   }

@@ -319,6 +319,61 @@ for (const stopped of ['pending', 'fail'] as const)
     expect(w.rows()).toEqual([])
   })
 
+const unsentOrder = async (stopped: 'pending' | 'fail') => {
+  const w = ordered()
+  await w.press({ action: 'pr-merge-order', ref: REF })
+  w.fetch([checked(stopped)])
+  w.wait(MINUTE)
+  await w.sent()
+  w.fetch([checked(stopped)])
+  return w
+}
+
+test('why a Merge all was not sent stays away after Dismiss when another check fails or the agent sets a new order, and Undo brings it back', async () => {
+  const w = await unsentOrder('fail')
+  const reason = shownIn(w)
+  expect(reason).toContain('Not sent')
+  await w.press({ action: 'dismiss', id: ID })
+  await w.press({ action: 'undo', id: ID })
+  expect(shownIn(w)).toBe(reason)
+  await w.press({ action: 'dismiss', id: ID })
+  w.fetch([checked('fail', { checks: [failing, { ...failing, name: 'lint' }] })])
+  expect(w.rows()).toEqual([`work ${ID}: Work 12`])
+  expect(shownIn(w)).toBeNull()
+  w.fetch([checked('pending')])
+  expect(w.rows()).toEqual([])
+  setOrder(w, ['acme/app#20', 'acme/app#21'])
+  w.fetch([cleanPr(20), cleanPr(21)])
+  expect(w.rows().filter(row => row.startsWith('order'))).toEqual([])
+})
+
+test('a Merge all that was not sent is not asked again by an order the agent sets for other PRs', async () => {
+  const w = await unsentOrder('pending')
+  expect(w.rows()).toHaveLength(1)
+  setOrder(w, ['acme/app#20', 'acme/app#21'])
+  w.fetch([cleanPr(20), cleanPr(21)])
+  expect(w.rows().filter(row => row.startsWith('order'))).toEqual([])
+})
+
+test('why a Merge all was not sent ends with a Fix of its first PR, also when that PR merges in the same turn', async () => {
+  const w = await unsentOrder('fail')
+  await w.press({ action: 'pr-fix-all', ref: REF })
+  w.wait(MINUTE)
+  await w.sent()
+  w.start()
+  w.fetch([cleanPr(12)])
+  w.fetch([cleanPr(12, { state: 'MERGED' }), cleanPr(13)])
+  expect(w.rows()).toEqual([])
+})
+
+test('a dismissed question about the merges of an order that was not sent stands for the order', async () => {
+  const w = await unsentOrder('pending')
+  w.record(question('i1', 'Merge #12 and then #13 now?'))
+  await w.press({ id: 'i1', action: 'dismiss' })
+  w.fetch([cleanPr(12, { headSha: 'newer' })])
+  expect(w.rows()).toEqual([])
+})
+
 test('a Merge all of PRs with no web address says so, and the first one can still merge alone', async () => {
   const w = ordered(ORDER, [cleanPr(12, { url: '' }), cleanPr(13, { url: '' })])
   await w.press({ action: 'pr-merge-order', ref: REF })

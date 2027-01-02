@@ -30,8 +30,7 @@ const FIX: RowPress = { action: 'address', id: 'f1' }
 const ANSWER: RowPress = { action: 'answer', id: 'i1', option: 'Yes' }
 
 const REFUSED = 'Codex is not running'
-const NEWER_GOES = 'This Cancel was for an earlier press, so the newer one still goes.'
-const NEWER_STAYS = 'This Undo was for an earlier press, so the newer one still goes.'
+const NEWER_GOES = 'That was for an earlier press, so the newer one still goes.'
 const PROMPT = { text: 'Go on', isPress: false, isOpen: false }
 
 async function pressed(p: RowPress, before: Record<string, LastAction> = {}, isRefused = false) {
@@ -106,8 +105,30 @@ test('an Undo drawn before a newer reply leaves it held and says why, and one fr
     const { error } = await press(host, CANCEL, false, NO_HOLDS, undefined, when)
     const held = (await host.read()).lastActions.i1?.delivery?.state
 
-    expect([error, held]).toEqual(isOlderHost ? [null, undefined] : [NEWER_STAYS, 'held'])
+    expect([error, held]).toEqual(isOlderHost ? [null, undefined] : [NEWER_GOES, 'held'])
   }
+})
+
+test('an Undo of a Dismiss drawn while the first reply was on its way leaves a newer reply held', async () => {
+  const { host, clock } = await pressed(REPLY)
+  await host.update(s => ({
+    ...s,
+    lastActions: Object.fromEntries(
+      Object.entries(s.lastActions).map(([id, last]) => [
+        id,
+        { ...last, delivery: { state: 'queued' as const, message: 'Use Node' } },
+      ]),
+    ),
+  }))
+  await press(host, { action: 'dismiss', id: 'i1' }, false, NO_HOLDS)
+  const drawn = sessionView(await host.read(), T0 + 10, SETTLED_MS, { ...NO_HOLDS, shownSince: T0 - 9000 })
+  const when = drawnPreconditions(drawn, CANCEL)
+  clock.now += 1000
+  await press(host, CANCEL, false, NO_HOLDS)
+  await press(host, { ...REPLY, text: 'Use Bun' }, false, NO_HOLDS)
+  const { error } = await press(host, CANCEL, false, NO_HOLDS, undefined, when)
+
+  expect([error, (await host.read()).lastActions.i1?.delivery?.state]).toEqual([NEWER_GOES, 'held'])
 })
 
 test('a Cancel that comes after the reply or Fix left says it was sent', async () => {

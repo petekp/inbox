@@ -75,6 +75,9 @@ export function needCounts(needs: readonly string[]): { conflicts: number; check
 
 export const mergeNeed = ({ ref, headSha = '' }: Pick<PrView, 'ref' | 'headSha'>): string => `merge:${ref}@${headSha}`
 
+/** Whether `need` is the yes to merge `ref`, at any head commit. */
+export const isMergeOf = (need: string, ref: string): boolean => need.startsWith(mergeNeed({ ref, headSha: '' }))
+
 /** The yes to merge `refs` in that order, of which `first` is the next to merge. */
 export const orderNeed = (refs: readonly string[], first: Pick<PrView, 'ref' | 'headSha'>): string =>
   `order:${refs.join(',')}:${first.ref}@${first.headSha ?? ''}`
@@ -172,10 +175,10 @@ export function needsOffered(item: Item, pr: PrView, repo: string | null): strin
   return namedPrs(named, [pr.ref], repo).includes(pr.ref) ? needsNamed(work, pr) : []
 }
 
-/** Whether the person answered or dismissed `closed`, a question about merging `pr`, since it was ready at its head commit. */
-export function answersMerge({ how, item, at }: Closed, pr: PrView, repo: string | null): boolean {
+/** Whether the person answered or dismissed `closed`, a question about merging `ref`, since `since`. */
+export function answersMerge({ how, item, at }: Closed, ref: string, since: number, repo: string | null): boolean {
   const isByPerson = how === 'answered' || how === 'dismissed'
-  if (!isByPerson || item?.kind !== 'question' || at < (pr.readySince ?? 0)) return false
+  if (!isByPerson || item?.kind !== 'question' || at < since) return false
 
-  return /\bmerg/i.test(textOf(item)) && isNamedIn(item, pr.ref, repo)
+  return /\bmerg/i.test(textOf(item)) && isNamedIn(item, ref, repo)
 }

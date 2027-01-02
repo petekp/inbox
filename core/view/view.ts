@@ -320,7 +320,7 @@ export function inboxView({
     const last = lastThere(lastActions[row.id], row)
     const own = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt)
     const saved = { ledger, lastActions, views: prViews, turns, now }
-    const feedback = state.is === 'open' ? withOrderUnsent(own, prAsk, saved) : own
+    const feedback = state.is === 'open' ? withOrderUnsent(own, row.id, saved) : own
     // A button must keep its width while its press is out, or the buttons after it can move to another line.
     const actions = actionsOf(
       row,

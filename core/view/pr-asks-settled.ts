@@ -64,11 +64,22 @@ type Facts = {
   /** When the agent last ended a turn. A pull request read before then may miss what the turn did. */
   turnEndedAt: number
   isSent: IsThreadSent
+  /** The merges of the agent's order were not sent, and the person has not closed a question about them since. */
   isOrderUnsent: boolean
   /** The agent's open questions, without the inbox's own rows, and those whose answer has not reached it. */
   questions: Item[]
   /** The agent's open tasks. */
   tasks: Item[]
+}
+
+/** Whether the person closed the agent's own question about a merge of its order since they last pressed that order. */
+function isOrderAnswered(s: Session): boolean {
+  const { closed, prOrder } = s.ledger
+  const pressedAt = s.lastActions[MERGE_ORDER_ID]?.at ?? 0
+  const { repo } = sessionPrs(s)
+  const asked = closed.filter(c => c.item?.prAsk === undefined)
+
+  return asked.some(c => prOrder?.refs.some(ref => answersMerge(c, ref, pressedAt, repo)))
 }
 
 function factsOf(s: Session, now: number): Facts {
@@ -83,7 +94,7 @@ function factsOf(s: Session, now: number): Facts {
     isStill: isAgentStill(s, now),
     turnEndedAt: Math.max(lastTurnEnd?.at ?? 0, lastReplyAt ?? 0),
     isSent: threadSentIn(s.lastActions),
-    isOrderUnsent: isOrderUnsent({ ...s, views: s.prViews.views, turns: s.presence }),
+    isOrderUnsent: isOrderUnsent({ ...s, views: s.prViews.views, turns: s.presence }) && !isOrderAnswered(s),
     questions: [...agentAsks.filter(i => i.kind === 'question'), ...questionsOnTheirWay(s)],
     tasks: agentAsks.filter(i => i.kind === 'task'),
   }
@@ -159,7 +170,7 @@ function mergeOrder(f: Facts) {
 type MergeOrder = ReturnType<typeof mergeOrder>
 
 const isMergeAnswered = ({ s, repo }: Facts, pr: PrView): boolean =>
-  s.ledger.closed.some(closed => answersMerge(closed, pr, repo))
+  s.ledger.closed.some(closed => answersMerge(closed, pr.ref, pr.readySince ?? 0, repo))
 
 function mergeVerdict(f: Facts, pr: PrView, open: Item | undefined, order: MergeOrder): Verdict {
   const isShown = open?.prAsk?.is === 'merge'

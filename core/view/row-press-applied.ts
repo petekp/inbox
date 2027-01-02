@@ -1,21 +1,27 @@
 // A press on a row, on every row that holds the same press.
 
-import type { LastAction, Ledger } from '../../types'
+import type { Session } from '../../types'
 import type { RowPress } from '../domain/presses'
 import { pressesIn } from './held-pr-press'
 import type { Applied } from './pr-press'
 import { applyPress } from './press-reducer'
 import type { PressContext } from './pressed'
+import { orderPressAfter } from './unsent-merges'
 
-type Rows = { ledger: Ledger; lastActions: Record<string, LastAction> }
+type Rows = Pick<Session, 'ledger' | 'lastActions' | 'prViews' | 'presence'>
 
-function onOneRow({ ledger, lastActions }: Rows, p: RowPress, ctx: PressContext): Applied {
+function onOneRow(s: Rows, p: RowPress, ctx: PressContext): Applied {
+  const { ledger, lastActions } = s
   const r = applyPress(ledger, lastActions[p.id], p, ctx)
   if ('stale' in r) return r
+  const order = orderPressAfter(s, {
+    ...(p.action === 'dismiss' ? { dismissed: p.id } : {}),
+    ...(r.reopenedId ? { reopened: r.reopenedId } : {}),
+  })
 
   return {
     ledger: r.ledger,
-    lasts: r.last ? { [p.id]: r.last } : {},
+    lasts: { ...order, ...(r.last ? { [p.id]: r.last } : {}) },
     drop: r.dropLast ? [p.id] : [],
     effects: r.effects,
     ...(r.reopenedId ? { reopenedId: r.reopenedId } : {}),

@@ -8,7 +8,8 @@ import { isHeldSend } from './pressed'
 /**
  * What a press from a view is checked against: each drawn row's version by row id, each drawn PR's head commit by ref,
  * and when each press whose message is held was made, by row id. A closed row with no held message, which can offer
- * Undo, has `NOTHING_HELD`, unless a message of it may still come back to wait. The view an older host serves has no `held`, or only the held presses.
+ * Undo, has `NOTHING_HELD`, or the time of a message on its way, which can come back to wait. The view an older host
+ * serves has no `held`, or only the held presses.
  */
 export type DrawnVersions = {
   rows: Record<string, string>
@@ -28,15 +29,20 @@ export function drawnVersions(
 ): DrawnVersions {
   const isDrawnHeld = ([id, last]: [string, LastAction]) => isHeldSend(last) && drawn[id]?.at === last.at
   const closed = new Set([...s.ledger.closed, ...s.ledger.closedFindings].map(c => c.id))
-  const mayBeHeldAgain = (last: LastAction | undefined) => isHeldSend(last) || last?.delivery?.state === 'queued'
-  const isNothingHeld = (id: string) =>
-    closed.has(id) && !mayBeHeldAgain(s.lastActions[id]) && !mayBeHeldAgain(drawn[id])
+  const isNothingHeld = (id: string) => closed.has(id) && !isHeldSend(s.lastActions[id]) && !isHeldSend(drawn[id])
+  /** A message on its way can come back to wait for Cancel, with the time of its press. */
+  const undoneAt = (id: string) => {
+    const last = s.lastActions[id]
+    const isOnItsWay = last?.delivery?.state === 'queued' || last?.delivery?.state === 'unconfirmed'
+
+    return isOnItsWay ? last.at : NOTHING_HELD
+  }
 
   return {
     rows: rowVersions(s, rowIds),
     prHeads: Object.fromEntries(prs.flatMap(pr => (pr.headSha === undefined ? [] : [[pr.ref, pr.headSha]]))),
     held: {
-      ...Object.fromEntries(rowIds.filter(isNothingHeld).map(id => [id, NOTHING_HELD])),
+      ...Object.fromEntries(rowIds.filter(isNothingHeld).map(id => [id, undoneAt(id)])),
       ...Object.fromEntries(
         Object.entries(s.lastActions)
           .filter(isDrawnHeld)
