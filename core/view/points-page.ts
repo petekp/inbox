@@ -26,6 +26,7 @@ import { noteText } from './press-reducer'
 import { allRows } from './rows'
 import type { Look, RowView } from './rows'
 import type { SessionView } from './session-view'
+import { withoutArrivedInField } from './ui-controller-sent-drafts'
 import { itemAsSent, unsentPointAnswers } from './ui-controller-sent-reply'
 import type { PointsEvent, UiState } from './ui-controller-types'
 
@@ -237,6 +238,8 @@ export function pointsPage(ui: UiState, view: SessionView, look: Look): PointsPa
   const { points } = item
   const unsent = unsentPointAnswers(view, item.id, ui.drafts[item.id])
   const answers = givenAnswers(unsent)
+  const sending = withoutArrivedInField(ui, item.id, unsent)
+  const given = givenAnswers(sending)
   const states = pointStates(points, answers)
   const field = openField(
     ui,
@@ -265,9 +268,9 @@ export function pointsPage(ui: UiState, view: SessionView, look: Look): PointsPa
     points: views,
     at,
     isBefore: ui.pointsPage?.isBefore === true && views[at]?.before !== null,
-    send: sendOf(item, sendLabel(states), answers),
-    allGood: isAllAnsweredByRest ? sendOf(item, allGoodLabel(states), givenAnswers(withRestOk(points, unsent))) : null,
-    note: tooLongText(item, answers) ?? failedSendText(ui, row, look),
+    send: sendOf(item, sendLabel(pointStates(points, given)), given),
+    allGood: isAllAnsweredByRest ? sendOf(item, allGoodLabel(states), givenAnswers(withRestOk(points, sending))) : null,
+    note: tooLongText(item, given) ?? failedSendText(ui, row, look),
   }
 }
 

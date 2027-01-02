@@ -1,6 +1,13 @@
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Storage } from '../app.contract'
+import { discardSavedDraft, storeDrafts } from '../client-recovery'
+
+type Drafts = Parameters<typeof storeDrafts>[1]
+
+export const storeDraftsNow = (storage: Storage, drafts: Drafts) => storeDrafts(storage, drafts, Date.now())
+export const discardDraftNow = (storage: Storage, id: string, drafts: Drafts) =>
+  discardSavedDraft(storage, id, drafts, Date.now())
 
 const reports =
   (state: string) =>

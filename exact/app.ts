@@ -321,12 +321,12 @@ const sources: Sources = {
       () => request('/api/sessions'),
       async session => cachedGoal(storage, await resolveApi(), session),
     ),
-  saveDrafts: async ([drafts], _store, storage) => {
-    await storeDrafts(storage, drafts)
+  saveDrafts: async ([drafts, now], _store, storage) => {
+    await storeDrafts(storage, drafts, now)
     return { ok: true, id: '', state: 'stored', error: '' }
   },
-  discardDraft: async ([id, drafts], _store, storage) => {
-    await discardSavedDraft(storage, id, drafts)
+  discardDraft: async ([id, drafts, now], _store, storage) => {
+    await discardSavedDraft(storage, id, drafts, now)
     return { ok: true, id, state: 'stored', error: '' }
   },
   loadInbox: async ([session, folds, collapsed, collapses, mode, openRow], _store, storage, native) => {

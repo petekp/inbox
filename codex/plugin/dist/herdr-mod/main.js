@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-02T01:49:42.234Z. 1516433 characters follow.
+// Built at 2027-01-02T02:26:22.398Z. 1516955 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -10650,7 +10650,7 @@ function prAskPage({ pr }, schemes) {
   return ref === undefined || pr?.url === undefined ? "" : prPageOf(pr.url, ref, schemes);
 }
 var retryButtons = (press) => press ? [{ is: "press", press, label: ROW_COPY.retry, emphasis: "normal", hotkey: null, icon: "retry" }] : [];
-function prAskButtons({ ask }, retry) {
+function prAskButtons({ ask }) {
   const { id, pr } = ask;
   const [ref] = pr?.refs ?? [];
   return [
@@ -10662,7 +10662,7 @@ function prAskButtons({ ask }, retry) {
       hotkey,
       kind: "handoff",
       pending: isOut === true,
-      ...retry && label === ROW_COPY.retry ? { icon: "retry" } : {}
+      ...label === ROW_COPY.retry ? { icon: "retry" } : {}
     })),
     ...ref !== undefined && prAskPage(ask) ? [openPrButton(ref, "o")] : [],
     dismissButton(id)
@@ -10686,7 +10686,7 @@ var openPrButton = (ref, hotkey) => ({
 function scopedAskButtons(row, canGoToSession, isAllShown = true, own = null, hasPointsPage = false, retry = null) {
   const { ask } = row;
   if (ask.kind === "pr")
-    return prAskButtons(row, retry);
+    return prAskButtons(row);
   const goToSession = canGoToSession ? [GO_TO_SESSION] : [];
   if (ask.kind === "stop") {
     const resume = ask.actions.includes("Resume") ? [{ is: "press", press: { action: "resume", id: "session" }, label: "Resume", emphasis: "primary", hotkey: "r" }] : [];
@@ -12673,6 +12673,12 @@ function leftInField(ui, row, sent) {
   if (!isHeld || (sent.openPoint ?? open) !== open)
     return null;
   return sent.openPoint ? sent : { ...sent, openPoint: open };
+}
+function withoutArrivedInField(ui, id, unsent) {
+  const { openPoint, points } = ui.sentReplies[id] ?? {};
+  const sent = openPoint === undefined ? undefined : points?.[openPoint];
+  const isHeld = (name, answer) => openPoint !== undefined && sent !== undefined && sameText(name, openPoint) && isSameAnswer(answer, sent);
+  return Object.fromEntries(Object.entries(unsent).filter(([name, answer]) => !isHeld(name, answer)));
 }
 function releasedDrafts(ui, view, now) {
   let next = ui;
@@ -15336,6 +15342,8 @@ function pointsPage(ui, view, look) {
   const { points } = item;
   const unsent = unsentPointAnswers(view, item.id, ui.drafts[item.id]);
   const answers = givenAnswers(unsent);
+  const sending = withoutArrivedInField(ui, item.id, unsent);
+  const given = givenAnswers(sending);
   const states = pointStates(points, answers);
   const field = openField2(ui, states.map((s) => ({ name: s.point.name, comment: s.answer?.comment ?? null })), unsent);
   const removed = removedComments(points, unsent).filter((r) => r.comment.trim() !== "" || wordsIn(field, r.name) !== null);
@@ -15354,9 +15362,9 @@ function pointsPage(ui, view, look) {
     points: views,
     at,
     isBefore: ui.pointsPage?.isBefore === true && views[at]?.before !== null,
-    send: sendOf(item, sendLabel(states), answers),
-    allGood: isAllAnsweredByRest ? sendOf(item, allGoodLabel(states), givenAnswers(withRestOk(points, unsent))) : null,
-    note: tooLongText(item, answers) ?? failedSendText(ui, row, look)
+    send: sendOf(item, sendLabel(pointStates(points, given)), given),
+    allGood: isAllAnsweredByRest ? sendOf(item, allGoodLabel(states), givenAnswers(withRestOk(points, sending))) : null,
+    note: tooLongText(item, given) ?? failedSendText(ui, row, look)
   };
 }
 var pointsLabel = ({ label, count }) => count === null ? label : `${label}: ${count}`;

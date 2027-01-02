@@ -9,12 +9,10 @@ import {
   nextRecovery,
   loadSavedReplies,
   settlePending,
-  storeDrafts,
   loadSavedDrafts,
-  discardSavedDraft,
 } from '../client-recovery'
 import { submissionId, legacySubmissionId } from '../submission-id'
-import { diskStorage, unconfirmed } from './pending-storage'
+import { discardDraftNow, diskStorage, storeDraftsNow, unconfirmed } from './pending-storage'
 
 test('submission identities retain the helper’s published UTF-8 hash contract', async () => {
   const expected = (first: string, second: string) =>
@@ -50,7 +48,7 @@ test('retrying an unresolved reply retains its intent despite a changed row acti
     )
     expect(await readPending(storage)).toEqual([first.action])
     await settlePending(storage, first.action.id, true)
-    await storeDrafts(storage, [])
+    await storeDraftsNow(storage, [])
     expect(await readPending(storage)).toEqual([])
     const late = await prepareSubmission(storage, { ...input, key: 'c'.repeat(64), previousId: first.action.id })
     expect(late).toEqual({ kind: 'receipt', id: first.action.id })
@@ -117,16 +115,16 @@ test('a replaced unconfirmed reply does not come back as a saved reply once its 
       ...{ id: 'draft-i1', row: 'i1', session: 'a'.repeat(64), title: 'Question' },
       ...{ key: 'b'.repeat(64), version: '', start: '', revision: 0, text: 'old' },
     }
-    await storeDrafts(storage, [draft])
+    await storeDraftsNow(storage, [draft])
     const reply = { session: draft.session, key: draft.key, row: draft.row, draft: draft.id }
     const first = await prepareSubmission(storage, { ...reply, text: 'old' })
     if (first.kind !== 'send') throw new Error('Missing intent')
-    await storeDrafts(storage, [{ ...draft, text: 'new' }])
+    await storeDraftsNow(storage, [{ ...draft, text: 'new' }])
 
     const second = await prepareSubmission(storage, { ...reply, text: 'new' }, unconfirmed(first.action.id))
     if (second.kind !== 'send') throw new Error('Missing replacement intent')
     await settlePending(storage, second.action.id, true)
-    await storeDrafts(storage, [])
+    await storeDraftsNow(storage, [])
 
     expect(await loadSavedDrafts(diskStorage(root), async () => ({ entries: [] }))).toEqual([])
   } finally {
@@ -188,7 +186,7 @@ test('legacy drafts retry after directory failure without overwriting a newer sa
       ...{ id: 'legacy:i1', session: 'legacy', row: 'i1', key: 'key', version: '', start: '', revision: 0 },
       ...{ title: 'Question', text: 'Earlier text' },
     }
-    await storeDrafts(storage, [old])
+    await storeDraftsNow(storage, [old])
     await expect(
       loadSavedDrafts(storage, async () => {
         throw new Error('offline')
@@ -200,7 +198,7 @@ test('legacy drafts retry after directory failure without overwriting a newer sa
     ]) {
       await expect(loadSavedDrafts(storage, async () => directory)).rejects.toThrow()
     }
-    expect(JSON.parse(await readFile(join(root, 'drafts.json'), 'utf8'))).toEqual([old])
+    expect(JSON.parse(await readFile(join(root, 'drafts.json'), 'utf8'))).toMatchObject([old])
     let started!: () => void
     let release!: (value: unknown) => void
     const waiting = new Promise<void>(resolve => {
@@ -214,11 +212,11 @@ test('legacy drafts retry after directory failure without overwriting a newer sa
     })
     await waiting
     const newer = { ...old, text: 'Newer text' }
-    await storeDrafts(storage, [newer])
+    await storeDraftsNow(storage, [newer])
     const session = 'a'.repeat(64)
     release({ defaultId: session, entries: [{ id: session, session: 'legacy' }] })
     expect(await reading).toEqual([{ ...old, session, id: session + ':i1' }])
-    expect(JSON.parse(await readFile(join(root, 'drafts.json'), 'utf8'))).toEqual([newer])
+    expect(JSON.parse(await readFile(join(root, 'drafts.json'), 'utf8'))).toMatchObject([newer])
     await rm(join(root, 'drafts.json'))
     await prepareSubmission(storage, {
       session: 'legacy',
@@ -256,7 +254,7 @@ test('discarded pending text stays discarded after reload and final refusal', as
       revision: 0,
       text: 'Discard this pending reply',
     }
-    await storeDrafts(storage, [draft])
+    await storeDraftsNow(storage, [draft])
     const intent = await prepareSubmission(storage, {
       session: draft.session,
       key: draft.key,
@@ -265,12 +263,12 @@ test('discarded pending text stays discarded after reload and final refusal', as
       draft: draft.id,
     })
     if (intent.kind !== 'send') throw new Error('Missing intent')
-    await discardSavedDraft(storage, draft.id, [])
+    await discardDraftNow(storage, draft.id, [])
     const restarted = diskStorage(root)
     expect(await loadSavedDrafts(restarted, async () => ({ entries: [] }))).toEqual([])
     await settlePending(restarted, intent.action.id, false)
     expect(await loadSavedDrafts(restarted, async () => ({ entries: [] }))).toEqual([])
-    await storeDrafts(restarted, [])
+    await storeDraftsNow(restarted, [])
     expect(await readPending(restarted)).toEqual([])
   } finally {
     await rm(root, { recursive: true, force: true })
@@ -293,7 +291,7 @@ test('a restarted client keeps pending replies separate through a failure and a 
       start: '',
       revision: 0,
     }))
-    await storeDrafts(storage, drafts)
+    await storeDraftsNow(storage, drafts)
     const ids: string[] = []
     for (const draft of drafts) {
       const action = await prepareSubmission(storage, {
@@ -346,7 +344,7 @@ test('a typed goal that waits behind later goal presses gives its words back whe
       start: '',
     }
     const typed = { session, row: 'goal', key: draft.key, draft: draft.id, text: 'Ship it', revision: 1 }
-    await storeDrafts(storage, [{ ...draft, text: 'Ship it', revision: 1 }])
+    await storeDraftsNow(storage, [{ ...draft, text: 'Ship it', revision: 1 }])
     const sent = await prepareSubmission(storage, typed)
     const removed = await prepareSubmission(storage, { session, row: 'goal', key: 'c'.repeat(64), draft: '', text: '' })
     if (sent.kind !== 'send' || removed.kind !== 'send') throw new Error('Missing goal press')
@@ -355,7 +353,7 @@ test('a typed goal that waits behind later goal presses gives its words back whe
     expect(waiting.typedGoals.map(g => [g.id, g.text])).toEqual([[sent.action.id, 'Ship it']])
     expect(waiting.queued).toEqual([])
 
-    await storeDrafts(storage, [{ ...draft, text: '', revision: 2 }])
+    await storeDraftsNow(storage, [{ ...draft, text: '', revision: 2 }])
     await settlePending(storage, sent.action.id, false)
     const [restored] = await loadSavedDrafts(storage, async () => ({ entries: [] }))
     expect(restored?.text).toBe('Ship it')
@@ -382,19 +380,21 @@ test.each(['', '  \n'])(
         text: 'Use plan A',
         revision: 1,
       }
-      await storeDrafts(storage, [sent])
+      await storeDraftsNow(storage, [sent])
       const intent = await prepareSubmission(storage, { ...sent, draft: sent.id })
       if (intent.kind !== 'send') throw new Error('Missing reply')
       const edit = { ...sent, text: 'x', revision: 2 }
-      await storeDrafts(storage, [edit])
+      await storeDraftsNow(storage, [edit])
       const blank = { ...edit, text, revision: 3 }
-      await storeDrafts(storage, [blank])
-      const restart = () => loadSavedDrafts(diskStorage(root), async () => ({ entries: [] }))
+      await storeDraftsNow(storage, [blank])
+      const open = (page: ReturnType<typeof diskStorage>) => loadSavedDrafts(page, async () => ({ entries: [] }))
+      const restart = () => open(diskStorage(root))
       expect(await restart()).toEqual([blank])
       await settlePending(storage, intent.action.id, false)
-      await storeDrafts(storage, [blank])
-      expect((await restart()).map(d => d.text)).toEqual([sent.text])
-      await storeDrafts(diskStorage(root), [edit])
+      await storeDraftsNow(storage, [blank])
+      const opened = diskStorage(root)
+      expect((await open(opened)).map(d => d.text)).toEqual([sent.text])
+      await storeDraftsNow(opened, [edit])
       expect(await restart()).toEqual([edit])
     } finally {
       await rm(root, { recursive: true, force: true })
@@ -418,7 +418,7 @@ test('retyping the same words on two waiting rows keeps both new drafts after th
       start: '',
       revision: 1,
     }))
-    await storeDrafts(storage, drafts)
+    await storeDraftsNow(storage, drafts)
     const ids: string[] = []
     for (const d of drafts) {
       const action = await prepareSubmission(storage, {
@@ -433,14 +433,14 @@ test('retyping the same words on two waiting rows keeps both new drafts after th
       ids.push(action.action.id)
     }
     const edited = drafts.map(d => ({ ...d, revision: 2 }))
-    await storeDrafts(storage, edited)
+    await storeDraftsNow(storage, edited)
     const restarted = diskStorage(root)
     const pending = await nextRecovery(restarted, session, '', async () => 'submitted')
     expect(pending.queued.map(d => d.revision)).toEqual([1, 1])
     for (const id of ids) await settlePending(restarted, id, true)
     const next = diskStorage(root)
     expect(await loadSavedDrafts(next, async () => ({ entries: [] }))).toEqual(edited)
-    await storeDrafts(next, edited)
+    await storeDraftsNow(next, edited)
     expect(await readdir(join(root, 'pending'))).toEqual([])
   } finally {
     await rm(root, { recursive: true, force: true })

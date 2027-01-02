@@ -9227,13 +9227,27 @@ function pendingCommandRows(s) {
   const closed = s.ledger.closed.flatMap((c) => c.commandId && isDoneNoticeDue(c, s) ? [c.id] : []);
   return [...rows, ...closed];
 }
+function receiptError({ state, error }) {
+  switch (state) {
+    case "expired":
+      return "This request is outside saved history. Delivery cannot be confirmed.";
+    case "refused":
+      return error ?? "The host did not accept this action. Your reply is kept.";
+    case "failed":
+      return error;
+    case "stale":
+      return error && "This item changed before the action.";
+    default:
+      return error && "The host could not confirm this action.";
+  }
+}
 function remoteReceipts(log) {
   return Object.fromEntries(
     Object.entries(log.commands).map(([id, c]) => [
       id,
       {
         state: c.state,
-        error: c.state === "expired" ? "This request is outside saved history. Delivery cannot be confirmed." : c.state === "refused" ? c.error ?? "The host did not accept this action. Your reply is kept." : c.error ? c.state === "stale" ? "This item changed before the action." : "The host could not confirm this action." : null,
+        error: receiptError(c),
         row: c.row,
         deliveryId: c.deliveryId,
         delivered: c.delivered,
@@ -13404,7 +13418,7 @@ var OP_ORDER = {
 };
 var GOAL_LINES = /* @__PURE__ */ new Set(["goal", "retire"]);
 var MILESTONE_LINES = /* @__PURE__ */ new Set(["milestone", "serves", "next", "step"]);
-function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null, readRemovedAt = last?.goalRemoved?.removedAt ?? null, prs = NO_PRS2) {
+function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null, readRemovedAt = last?.goalRemoved?.removedAt ?? null, prs = NO_PRS2, readMilestones = last?.milestones ?? []) {
   let o = {
     ...last ?? EMPTY_SESSION_STATUS,
     subjects: (last?.subjects ?? []).map((s) => ({ ...s })),
@@ -13476,14 +13490,25 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
   const isPlannedGoalSetSinceRead = last !== null && (isSetByAgent(last) || canUndoStart(last)) && last.goal?.setAt !== readSetAt;
   const isStartUndoneSinceRead = readSetAt !== null && last?.goal?.setAt !== readSetAt && (last?.undoneGoals ?? []).some((g) => g.setAt >= readSetAt);
   const isOtherGoalRead = isPlannedGoalSetSinceRead || isStartUndoneSinceRead;
+  const readById = new Map(readMilestones.map((m) => [m.id, m]));
+  const staleMilestones = new Set(
+    last !== null && isSetByAgent(last) ? last.milestones.filter((m) => {
+      const was = readById.get(m.id);
+      return was === void 0 || nameKey(was.name) !== nameKey(m.name) || was.changedAt !== m.changedAt;
+    }).map((m) => m.id) : []
+  );
   const isOfEarlierGoal = (op) => isGoalRemovedSinceRead && GOAL_LINES.has(op.kind) || isOtherGoalRead && (GOAL_LINES.has(op.kind) || MILESTONE_LINES.has(op.kind));
   const setsUndoneGoal = (op) => op.kind === "goal" && last !== null && restatesUndoneGoal(last, op.text);
   const judged = ops.filter((op) => !isOfEarlierGoal(op) && !setsUndoneGoal(op));
-  const milestoneIn = (ref) => isOtherGoalRead ? null : findMilestone(o, ref);
+  const milestoneIn = (ref) => {
+    if (isOtherGoalRead) return null;
+    const m = findMilestone(o, ref);
+    return m && !staleMilestones.has(m.id) ? m : null;
+  };
   const ordered = withRestatedGoalAsMilestones(last, judged, readSetAt).map((op, n) => ({ op, n })).sort((x, y) => OP_ORDER[x.op.kind] - OP_ORDER[y.op.kind] || x.n - y.n);
   const keptRef = (ref) => replacedMilestones.get(ref) ?? ref;
   const writeStepOf = (op) => {
-    const milestone = findMilestone(o, op.ref);
+    const milestone = milestoneIn(op.ref);
     if (milestone) writeStep(milestone, op, now);
   };
   for (const { op: written, n } of ordered) {
@@ -13498,7 +13523,9 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
       continue;
     }
     if (op.kind === "next") {
-      markNamed(findMilestone(o, op.ref), n);
+      const milestone = milestoneIn(op.ref);
+      if (!milestone) continue;
+      markNamed(milestone, n);
       nextRef = op.ref;
       continue;
     }
@@ -13507,6 +13534,14 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
       if (isOfRefusedGoal) continue;
       const found = o;
       const line = op.kind === "serves" && op.milestone !== null ? { ...op, milestone: keptRef(op.milestone) } : op;
+      if (line.kind === "milestone") {
+        const known = findMilestone(o, line.name);
+        if (known && staleMilestones.has(known.id)) continue;
+      }
+      if (line.kind === "serves" && line.milestone !== null) {
+        const target2 = findMilestone(o, line.milestone);
+        if (target2 && staleMilestones.has(target2.id)) continue;
+      }
       if (op.kind === "goal" || op.kind === "retire") {
         for (const each of ops) if (each.kind === "step") writeStepOf(each);
         o = withKeptOpenMilestones(o, last, setOpen, now);
@@ -13526,7 +13561,8 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
     } else if (op.kind === "link") {
       const child = o.children.find((c) => c.id === op.ref);
       const subject = find(op.subject);
-      const milestone = subject || isOtherGoalRead ? null : linkableMilestone(o, op.subject);
+      const foundMilestone = subject || isOtherGoalRead ? null : linkableMilestone(o, op.subject);
+      const milestone = foundMilestone && !staleMilestones.has(foundMilestone.id) ? foundMilestone : null;
       const linked = subject ?? milestone;
       if (child && subject) {
         if (child.subjectId !== null && child.subjectId !== subject.id) child.movedAt = now;
@@ -13617,10 +13653,10 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
 function isRemovedSinceRead(o, readRemovedAt) {
   return o.goalRemoved !== null && o.goalRemoved.removedAt !== readRemovedAt;
 }
-function applyStatus(read, answer, now, askIds, readSetAt = read?.goal?.setAt ?? null, readRemovedAt = read?.goalRemoved?.removedAt ?? null, prs = NO_PRS2, readReleasedAt = read?.goal?.releasedSetAt ?? null) {
+function applyStatus(read, answer, now, askIds, readSetAt = read?.goal?.setAt ?? null, readRemovedAt = read?.goalRemoved?.removedAt ?? null, prs = NO_PRS2, readReleasedAt = read?.goal?.releasedSetAt ?? null, readMilestones = read?.milestones ?? []) {
   const releasedAt = read?.goal?.releasedSetAt;
   if (read && releasedAt !== void 0) {
-    const apply = (o2) => applyStatus(o2, answer, now, askIds, readSetAt, readRemovedAt, prs);
+    const apply = (o2) => applyStatus(o2, answer, now, askIds, readSetAt, readRemovedAt, prs, null, readMilestones);
     return withReleaseSettled(read, apply, readReleasedAt !== releasedAt, now);
   }
   const last = read && withoutAnsweredSteps(read, read.askSubjects, askIds);
@@ -13635,7 +13671,7 @@ function applyStatus(read, answer, now, askIds, readSetAt = read?.goal?.setAt ??
       prSubjects: linksWithout(last.prSubjects, prs.ended)
     } : {}
   } : last;
-  const o = changes ? applyOps(last, changes, now, askIds, readSetAt, readRemovedAt, prs) : pruned2;
+  const o = changes ? applyOps(last, changes, now, askIds, readSetAt, readRemovedAt, prs, readMilestones) : pruned2;
   if (o === null) return null;
   const settled = changes ? o : settleGoal(o, now, readSetAt, /* @__PURE__ */ new Map(), askIds, o, holdingPrRefs(prs), false);
   const isReadBeforeRemoval = isRemovedSinceRead(settled, readRemovedAt);
@@ -13671,7 +13707,7 @@ function withLateAnswers(s, applied2, readAt, askIds) {
   const links = linksOfOpen(s.ledger.overview?.askSubjects ?? {}, closedLate);
   return withoutAnsweredSteps(applied2, links, askIds);
 }
-function appliedStatus(s, answer, appliedAfter, now, readSetAt = s.ledger.overview?.goal?.setAt ?? null, isCatchUp = false, readAt = now, readRemovedAt = s.ledger.overview?.goalRemoved?.removedAt ?? null, readEnded, readReleasedAt = s.ledger.overview?.goal?.releasedSetAt ?? null) {
+function appliedStatus(s, answer, appliedAfter, now, readSetAt = s.ledger.overview?.goal?.setAt ?? null, isCatchUp = false, readAt = now, readRemovedAt = s.ledger.overview?.goalRemoved?.removedAt ?? null, readEnded, readReleasedAt = s.ledger.overview?.goal?.releasedSetAt ?? null, readMilestones = s.ledger.overview?.milestones ?? []) {
   if (!isStatusCallCurrent(s, appliedAfter)) return s;
   const askIds = new Set(s.ledger.items.map((i) => i.id));
   const applied2 = applyStatus(
@@ -13682,7 +13718,8 @@ function appliedStatus(s, answer, appliedAfter, now, readSetAt = s.ledger.overvi
     readSetAt,
     readRemovedAt,
     statusPrsOf(s, readEnded),
-    readReleasedAt
+    readReleasedAt,
+    readMilestones
   );
   const overview = applied2 && withLateAnswers(s, applied2, readAt ?? now, askIds);
   return {
@@ -14935,7 +14972,8 @@ async function askAndWriteStatus(host, { s, at: readAt }, call, tasks, appliedAf
       read.upTo,
       readRemovedAt,
       read.endedPrs,
-      input.last?.goal?.releasedSetAt ?? null
+      input.last?.goal?.releasedSetAt ?? null,
+      input.last?.milestones ?? []
     );
     if (!isWritten2) return applied2;
     const noticed = withChangeNoted(before, applied2.ledger.overview, isActiveReply(call.exchange), now);
