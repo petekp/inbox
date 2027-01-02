@@ -1,3 +1,5 @@
+import { drawableText } from './text'
+
 export type Span = {
   text: string
   bold?: true
@@ -22,8 +24,12 @@ const INLINE = new RegExp(
   'g',
 )
 
-/** The spans of `text`, with bold, italic, strikethrough, code and https links. Bold may hold italic. */
-export function parseInline(text: string, outer: Omit<Span, 'text'> = {}): Span[] {
+/**
+ * The spans of `written`, with bold, italic, strikethrough, code and https links. Bold may hold italic. Its terminal
+ * controls go first, since the "[" of a color code reads as the start of a link.
+ */
+export function parseInline(written: string, outer: Omit<Span, 'text'> = {}): Span[] {
+  const text = drawableText(written)
   const spans: Span[] = []
   let at = 0
   for (const m of text.matchAll(INLINE)) {

@@ -147,6 +147,7 @@ describe('prs', () => {
       '**P1  Guard the empty list**\n\nAn empty `Array<string>` reaches [the parser](https://example.com/parser).',
     )
     expect(commentLine(body)).toBe('P1 Guard the empty list An empty Array<string> reaches the parser.')
+    expect(commentLine('\x1b[31mred\x1b[0m text [link](https://example.com)')).toBe('red text link')
   })
 
   test('a PR press quotes each review comment line and clips a long comment', () => {

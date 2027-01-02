@@ -86,7 +86,7 @@ function toldOf(o: SessionStatus, absence: Absence, now: number): Told | null {
   const hasFailed = hasAwayCallFailed(note, now)
   if (absence.read !== null) return hasFailed ? titled(FAILED_TEXT) : readOf(newest)
   const cameAt = cameBackAt(absence, o.look ? [o.look.startedAt] : [])
-  const isCallLeft = isReturnCallLeft(note?.call ?? null, cameAt, now)
+  const isCallLeft = isReturnCallLeft(note, cameAt, now)
   const isCallComing = isCallLeft && now - (cameAt ?? now) < AWAY_CALL_LIMIT_MS
   if (isCallComing) return titled(SUMMING_UP_TEXT)
 

@@ -42,8 +42,10 @@ function isSentence(v: unknown): boolean {
 
 function isWorkRead(v: unknown): boolean {
   const work = fieldsOf(v)
+  if (work === null) return false
+  const areTextsKnown = [work.id, work.facts].every(x => x === undefined || typeof x === 'string')
 
-  return work !== null && typeof work.name === 'string' && isKeyOf(work.state, WORK_STATES)
+  return typeof work.name === 'string' && isKeyOf(work.state, WORK_STATES) && areTextsKnown
 }
 
 function isCall(v: unknown): boolean {
