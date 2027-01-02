@@ -18,9 +18,15 @@ const ALL_ROWS = 2000
 const ESCAPE = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)?/g
 const wordsOf = (s: string) => s.replace(ESCAPE, '').replace(/[^\p{L}\p{N}]/gu, '')
 
-/** The start of a recorded title, with a Markdown link as its label alone, since the row draws the address elsewhere. */
-const titleOf = (args: Record<string, unknown>) =>
-  wordsOf(plainInline(String(args.ask ?? args.title ?? '').split('\n')[0] ?? '')).slice(0, TITLE_START)
+/**
+ * The start of a recorded title, with a Markdown link as its label alone, since the row draws the address elsewhere. The
+ * escapes go first, since the `[` of one would read as the start of a link.
+ */
+const titleOf = (args: Record<string, unknown>) => {
+  const [line = ''] = String(args.ask ?? args.title ?? '').split('\n')
+
+  return wordsOf(plainInline(line.replace(ESCAPE, ''))).slice(0, TITLE_START)
+}
 
 const tabOf = (args: Record<string, unknown>) => (args.kind === 'finding' ? 'findings' : 'needsYou')
 
