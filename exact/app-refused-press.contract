@@ -1,10 +1,23 @@
-use Inbox, listedRows, LocalFeedback, rowsIn, rowVersionOf from "./model.contract"
+use Inbox, listedRows, LocalFeedback, rowsIn, rowVersionOf, terminalReceipt from "./model.contract"
+use isNotSent from "./not-sent.contract"
 
 // Whether tab `tab` draws row `row`, or group `row` of its rows, with the buttons it was pressed by. `openRow` is the row that is open in the list of
 // projects, or "", `statusAsk` the question open on the Status, and `opened` the rows whose comments or options show.
 fn isDrawnOn(inbox: Inbox, tab: string, row: string, openRow: string, statusAsk: string, opened: string[]): bool = row == openRow or listedRows(inbox).filter(r => r.id == row and r.state == "settled").length > 0 or (tab == "asks" and inbox.asks.filter(r => r.id == row or (opened.includes(r.id) and opened.includes(row) and r.comments.map(c => c.id).includes(row))).length > 0) or (tab == "findings" and inbox.findings.map(r => r.id).concat(inbox.findingGroups.map(g => g.id)).includes(row)) or (tab == "asks" and inbox.askGroups.map(g => g.id).includes(row)) or (tab == "prs" and inbox.prLines.map(r => r.id).includes(row)) or (tab == "status" and (row == statusAsk or inbox.statusRows.map(s => s.actions).flat().filter(a => a.key != "" and a.target == row).length > 0))
 
 fn refusedVersion(inbox: Inbox, row: string): string = match first(inbox.prLines.filter(r => r.id == row)) { case some(line) => line.version, case none => rowVersionOf(rowsIn(inbox), row) }
+
+fn saysNotSent(feedback: string, why: string): bool = isNotSent(feedback) and feedback.includes(why)
+
+// Whether a line of the Status that has a button of row `row` says `why`. Each of a step's several PRs says it as its title.
+fn isWhyOnStatusLine(inbox: Inbox, row: string, why: string): bool = inbox.statusRows.filter(s => (saysNotSent(s.failure, why) or saysNotSent(s.title, why)) and s.actions.filter(a => a.key != "" and a.target == row).length > 0).length > 0
+
+// Whether the host's own "Not sent: …" already says `why` for row `row`, among the rows that tab `tab` can draw. The Status
+// draws that line on its open question and its PRs, and says why Continue or the goal was not sent in its summary.
+fn isWhyOnRow(inbox: Inbox, tab: string, row: string, statusAsk: string, why: string): bool = why != "" and (((tab != "status" or row == statusAsk) and rowsIn(inbox).filter(r => r.id == row and saysNotSent(r.feedback, why)).length > 0) or (tab != "status" and rowsIn(inbox).map(r => r.comments).flat().filter(c => c.id == row and saysNotSent(c.feedback, why)).length > 0) or (tab == "prs" and inbox.prLines.filter(r => r.id == row and saysNotSent(r.feedback, why)).length > 0) or (tab == "status" and isWhyOnStatusLine(inbox, row, why)) or (tab == "status" and row == "session" and saysNotSent(inbox.statusStop.note, why)) or (tab == "status" and row == "goal" and saysNotSent(inbox.statusSummary, why)))
+
+// The Status says under Continue or the goal's name why their messages were not sent.
+fn isSaidInSummary(row: string): bool = ["session", "goal"].includes(row)
 
 // The line of refused row `row`, or "".
 fn refusalOn(refusals: LocalFeedback[], row: string): string = match first(refusals.filter(f => f.row == row)) { case some(f) => f.text, case none => "" }
@@ -15,16 +28,58 @@ fn endedWhy(error: string, hasReply: bool): string = hasReply ? error : error.re
 // Why a press was refused stands on the row it was made on, under its buttons. Where the page does not draw that row, it
 // stands at the page's top.
 members App
-  derive pressRefusal = replyRefusal == "" and not isRefusalUnread ? mutationError : ""
-  derive isRefusalOnRow = pressRefusal != "" and submittedRow != "" and matchingInbox and not helpShown and isDrawnOn(inbox, nav.tab, submittedRow, openListed, statusOpenAsk, activePlace.options)
+  // Which press `pressError` is about. The page can take up an older one while the reason shows.
+  state errorPress = ""
+  state errorSession = ""
+  state errorRow = ""
+  action notePressError(why: string, id: string)
+    pressError = why
+    errorPress = id
+    errorSession = submittedSession
+    errorRow = submittedRow
+  derive hasPressFailed = (draftsLoaded or submittedDraft == "") and receiptId != "" and receipt.id == receiptId and current(receipt) and terminalReceipt(receipt.state)
+  // The row's own "Not sent: …" comes with the list. The press stays out until the list is read once more, for a second at
+  // most, so that line takes the place of "Sending…" with no other line or gap between them.
+  state listReadFor = ""
+  state hasListWaited = false
+  derive awaitsList = submittedSession == selectedSession and submittedDraft == "" and not isSaidInSummary(submittedRow) and not hasListWaited and (listReadFor != receiptId or pending(inbox))
+  task listAfterRefusal when hasPressFailed and listReadFor != receiptId key=receiptId
+    after(1, readListAfterRefusal)
+  action readListAfterRefusal
+    listReadFor = receiptId
+    hasListWaited = false
+    refresh inbox
+  task listWaited when hasPressFailed and listReadFor == receiptId key=receiptId
+    after(1000, stopListWait)
+  action stopListWait
+    hasListWaited = true
+  task rejected when hasPressFailed and listReadFor == receiptId and not awaitsList key=receiptId
+    after(1, settlePending)
+  derive isWhySaid = isWhyOnRow(inbox, nav.tab, mutationErrorRow, statusOpenAsk, mutationError)
+  derive isWhyInSummary = isWhySaid and matchingInbox and not helpShown and isSaidInSummary(mutationErrorRow)
+  // The Status keeps the reason, and a turn that starts later takes it away. An open goal field still needs it after that.
+  derive isWhyLeftToStatus = isWhyInSummary and isSaidInSummary(errorRow) and pressError != "" and not (replyOpen and replyIsGoal)
+  task statusWhySaid when isWhyLeftToStatus
+    after(1, leaveWhyToStatus)
+  action leaveWhyToStatus
+    if isWhyLeftToStatus
+      pressError = ""
+  derive pressRefusal = replyRefusal == "" and not isRefusalUnread and not isSaidInSummary(refusedRow) ? mutationError : ""
+  derive isRefusalOnRow = pressRefusal != "" and mutationErrorRow != "" and matchingInbox and not helpShown and isDrawnOn(inbox, nav.tab, mutationErrorRow, openListed, statusOpenAsk, activePlace.options)
   // How many opens this page had run when the press was refused. The result of a later one on the row takes the reason's place.
   state refusedAfter = 0
-  derive hasNewerResult = localFeedbacks.filter(f => f.session == selectedSession and f.row == submittedRow and f.sequence > refusedAfter).length > 0
-  derive refusals = isRefusalOnRow and not hasNewerResult ? [LocalFeedback(sequence=0, session=selectedSession, row=submittedRow, version=refusedVersion(inbox, submittedRow), text=pressRefusal, pending=false, failed=true)] : []
+  derive hasNewerResult = localFeedbacks.filter(f => f.session == selectedSession and f.row == mutationErrorRow and f.sequence > refusedAfter).length > 0
+  derive refusals = isRefusalOnRow and not hasNewerResult and not isWhySaid ? [LocalFeedback(sequence=0, session=selectedSession, row=mutationErrorRow, version=refusedVersion(inbox, mutationErrorRow), text=pressRefusal, pending=false, failed=true)] : []
+  // The answer to a send and then its receipt can both say the same refusal, which is noted once.
+  action noteRefusal(id: string)
+    if pressError == "" or errorPress != id
+      refusedAfter = localSequence
+      isRefusalFollowed = scrolledDuring != submittedKey
+      scrolledDuring = ""
   // The line can stand under the list's fade, or past its end. A person who scrolled while the press was out is left where they are.
   state scrolledDuring = ""
   state isRefusalFollowed = false
-  derive refusalLine = `content-${listRoute}-result-${submittedRow}`
+  derive refusalLine = `content-${listRoute}-result-${mutationErrorRow}`
   task refusalDrawn when refusals.length > 0 and isRefusalFollowed
     after(320, showRefusal)
   action showRefusal

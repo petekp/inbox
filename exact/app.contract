@@ -73,7 +73,7 @@ component App
   resource savedReplies = loadReplies() as shape SavedReplies else empty()
   resource receipt = loadReceipt(receiptId) when receiptId != "" as shape Receipt else empty()
   mutation sent as shape Receipt queue refreshes inbox, recovery, savedReplies then sentPress
-  mutation stored as shape Receipt queue
+  mutation stored as shape Receipt queue then noteSave
   mutation forgotten as shape Receipt queue refreshes recovery, savedReplies
   derive selected = openListed == "" ? expandedRow((nav.tab == "findings" ? inbox.findings : inbox.asks), expanded, effectiveCollapsed) : ""
   derive activeDraft = draftFor(drafts, replyId)
@@ -92,11 +92,13 @@ component App
   derive hasSentReply = submittedText != "" or (submittedKey != "" and submittedKey == pointsOutKey)
   derive receiptError = failed(receipt) and (connView.helperFailed or mutationError != "") ? "" : endedWhy((failed(receipt) ? "Can’t check delivery. Your reply is kept." : (receipt.state == "unconfirmed" or terminalReceipt(receipt.state)) ? receipt.error : ""), hasSentReply)
   derive hasConfirmedReceipt = receiptId != "" and receipt.id == receiptId and receipt.state == "confirmed"
-  derive draftError = failed(stored) ? "Couldn’t save this reply on the device. Keep Inbox open." : ""
+  derive draftError = failed(stored) or isSaveFailing ? "Couldn’t save this reply on the device. Keep Inbox open." : ""
   derive sendError = match sent { case some(r) => endedWhy(r.error, hasSentReply), case none => "" }
   derive sentId = match sent { case some(r) => r.id, case none => "" }
   derive wasSubmitted = match sent { case some(r) => r.ok, case none => false }
-  derive mutationError = submittedSession != selectedSession ? "" : failed(sent) ? "Couldn’t confirm delivery. Refresh before trying again." : pressError
+  derive isSendUnconfirmed = failed(sent) and submittedSession == selectedSession
+  derive mutationError = isSendUnconfirmed ? "Couldn’t confirm delivery. Refresh before trying again." : errorSession == selectedSession ? pressError : ""
+  derive mutationErrorRow = isSendUnconfirmed ? submittedRow : errorRow
 
   members "./app-connection.contract"
   members "./app-viewer.contract"
@@ -134,8 +136,6 @@ component App
     after(1, refreshRecovery)
   task pollReceipt when connView.pollReceipt
     every(500, refreshReceipt)
-  task rejected when (draftsLoaded or submittedDraft == "") and receiptId != "" and receipt.id == receiptId and current(receipt) and terminalReceipt(receipt.state) key=receipt.id
-    after(1, settlePending)
   task confirmed when hasConfirmedReceipt and not isGoalUnshown key=receipt.id
     after(1, finishPress)
 
@@ -150,7 +150,6 @@ component App
       savesGoal = recovery.row == "goal" and recovery.text != ""
       submittedRevision = recovery.revision
       receiptId = recovery.id
-      pressError = ""
   members "./app-navigation.contract"
   action refreshRecovery
     refresh recovery

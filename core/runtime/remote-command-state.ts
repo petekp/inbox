@@ -257,6 +257,22 @@ export async function markArrived(
     .catch(() => undefined)
 }
 
+/** Why a command did not run or its message was not sent, or that its host cannot tell. Null with nothing to say. */
+function receiptError({ state, error }: RemoteCommandRecord): string | null {
+  switch (state) {
+    case 'expired':
+      return 'This request is outside saved history. Delivery cannot be confirmed.'
+    case 'refused':
+      return error ?? 'The host did not accept this action. Your reply is kept.'
+    case 'failed':
+      return error
+    case 'stale':
+      return error && 'This item changed before the action.'
+    default:
+      return error && 'The host could not confirm this action.'
+  }
+}
+
 /** What a publish tells a remote viewer about each command in `log`. */
 export function remoteReceipts(log: CommandLog) {
   return Object.fromEntries(
@@ -264,16 +280,7 @@ export function remoteReceipts(log: CommandLog) {
       id,
       {
         state: c.state,
-        error:
-          c.state === 'expired'
-            ? 'This request is outside saved history. Delivery cannot be confirmed.'
-            : c.state === 'refused'
-              ? (c.error ?? 'The host did not accept this action. Your reply is kept.')
-              : c.error
-                ? c.state === 'stale'
-                  ? 'This item changed before the action.'
-                  : 'The host could not confirm this action.'
-                : null,
+        error: receiptError(c),
         row: c.row,
         deliveryId: c.deliveryId,
         delivered: c.delivered,

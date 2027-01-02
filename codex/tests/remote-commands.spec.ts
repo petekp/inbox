@@ -263,7 +263,7 @@ test('a command left running by a process that has ended stops running, and its 
   await f.run({ ...f.command(), expected: 'a different row version' })
   const receipt = await f.receipt(c.id)
   assert.equal(receipt?.state, 'failed')
-  assert.equal(receipt?.error, 'The host could not confirm this action.')
+  assert.equal(receipt?.error, 'This action was interrupted, so it may not have run.')
   assert.equal(f.state().lastActions.i1?.delivery?.state, 'failed')
 })
 

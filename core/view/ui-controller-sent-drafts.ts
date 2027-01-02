@@ -1,5 +1,7 @@
-import type { Draft, LastAction, SentReply } from '../../types'
+import type { Draft, LastAction, PointAnswer, SentReply } from '../../types'
 import { sameText } from '../domain/ask-words'
+import { isSameAnswer } from '../domain/point-answers'
+import type { PointAnswers } from '../domain/point-answers'
 import { holdsPart, holdsSent, holdsSomeSent, withDraft, withoutSent, withPart } from './draft-parts'
 import type { SentPart } from './draft-parts'
 import type { SessionView } from './session-view'
@@ -159,6 +161,16 @@ function leftInField(ui: UiState, row: string, sent: SentReply): SentReply | nul
   if (!isHeld || (sent.openPoint ?? open) !== open) return null
 
   return sent.openPoint ? sent : { ...sent, openPoint: open }
+}
+
+/** `unsent`, the answers to question `id`, without the one that arrived and that its open field still holds unchanged. */
+export function withoutArrivedInField(ui: UiState, id: string, unsent: PointAnswers): PointAnswers {
+  const { openPoint, points } = ui.sentReplies[id] ?? {}
+  const sent = openPoint === undefined ? undefined : points?.[openPoint]
+  const isHeld = (name: string, answer: PointAnswer) =>
+    openPoint !== undefined && sent !== undefined && sameText(name, openPoint) && isSameAnswer(answer, sent)
+
+  return Object.fromEntries(Object.entries(unsent).filter(([name, answer]) => !isHeld(name, answer)))
 }
 
 /**
