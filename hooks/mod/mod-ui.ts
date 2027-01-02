@@ -6,6 +6,7 @@ import type { SessionView } from '../../core/view/session-view'
 import { isRowTab, isShownTab, type ShownTab } from '../../core/view/tabs'
 import { reduceUi } from '../../core/view/ui-controller'
 import { readWakeAt } from '../../core/view/ui-controller-clock'
+import { openRowOf } from '../../core/view/ui-controller-selection'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import { earliestOf, SETTLED_MS } from '../../core/view/timing'
 import {
@@ -61,12 +62,32 @@ export function hostFactsOf(drawn: {
 
 type UiApplied = { ui: UiState; commands: UiCommand[]; nextWakeAt: number | null }
 
+/** Whether closed row `id` was open as it closed. A draw can come before the event that notes the close. */
+export const wasOpenAtClose = ({ openRows }: Pick<UiState, 'openRows'>, id: string): boolean =>
+  openRows !== undefined && (openRows.open === id || openRows.closed.includes(id))
+
+/** `next` with the row it draws open, and the closed rows in `view` that `before` drew open. */
+function withOpenRows(before: UiState, next: UiState, view: SessionView): UiState {
+  const settled = allRows(view).flatMap(r => (r.state.is === 'settled' ? [r.id] : []))
+  const open = openRowOf(next, view, next.tab)
+  const isOpenSettled = open !== null && settled.includes(open)
+
+  return {
+    ...next,
+    openRows: { open: isOpenSettled ? null : open, closed: settled.filter(id => wasOpenAtClose(before, id)) },
+  }
+}
+
 /** Runs `events` through the shared controller in order, each on the state the last one left. */
 export function applyUiEvents(ui: UiState, view: SessionView, events: readonly UiEvent[], now: number): UiApplied {
   let applied: UiApplied = { ui, commands: [], nextWakeAt: null }
   for (const event of events) {
     const step = reduceUi(applied.ui, view, event, now)
-    applied = { ui: step.ui, commands: [...applied.commands, ...step.commands], nextWakeAt: step.nextWakeAt }
+    applied = {
+      ui: withOpenRows(applied.ui, step.ui, view),
+      commands: [...applied.commands, ...step.commands],
+      nextWakeAt: step.nextWakeAt,
+    }
   }
 
   return applied

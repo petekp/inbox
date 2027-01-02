@@ -138,6 +138,24 @@ export const SEEDS: { name: string; issue: number; isOpen: boolean; rule: string
     ]),
   },
   {
+    name: 'italic and struck words in a finding',
+    rule: 'raw-escape',
+    issue: 2426,
+    isOpen: false,
+    case: omp([
+      {
+        is: 'record',
+        args: {
+          kind: 'finding',
+          finding_kind: 'issue',
+          title: 'Two copies',
+          detail: 'They are *drifting* ~~together~~',
+        },
+      },
+      { is: 'key', key: '3' },
+    ]),
+  },
+  {
     name: 'a task in Devanagari',
     rule: 'width',
     issue: 831,

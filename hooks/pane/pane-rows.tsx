@@ -98,10 +98,15 @@ export function paneRows(
   const handleTint = (row: Row) =>
     newTitleColor(row.id, row.handleTone ? pal.mark[row.handleTone] : pal.muted) ??
     (row.isMarkDone ? feedbackLabel(row.id, row)?.done?.color : undefined)
-  const { askTree, rowEntries, entryText } = paneAskTree({ Box, Text, pal, space }, { branch }, keyedButton, {
-    answersFit,
-    resultLines,
-  })
+  const { askTree, rowEntries, entryText } = paneAskTree(
+    { look, isInline, Box, Text, pal, space },
+    { branch },
+    keyedButton,
+    {
+      answersFit,
+      resultLines,
+    },
+  )
   const { desktopTreeLine } = paneDesktopTree({ Box, desktopHairline, pal })
   const spaceBetween = partSpace(look, isInline)
   const desktopCard = paneDesktopCard({

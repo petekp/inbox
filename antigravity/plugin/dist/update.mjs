@@ -745,6 +745,7 @@ var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
 var PICTURE_MAX_SIDE = 8e3;
 var PICTURE_PATH = /^\/.*\.(?:png|jpe?g|webp|gif|svg)$/i;
 var isPicture = (preview) => PICTURE_PATH.test(preview);
+var noPictureText = (problem) => `No picture: ${problem}`;
 var NO_POINT_PICTURES = /* @__PURE__ */ new Map();
 var asciiAt = (bytes, start, length) => Array.from(bytes.subarray(start, start + length), (byte) => String.fromCharCode(byte)).join("");
 function numberAt(bytes, start, count, isLittle = false) {
@@ -11380,11 +11381,11 @@ function answerWord(s) {
   return isOk(s) ? "OK" : "commented";
 }
 function pointLine(s) {
-  const { preview } = s.point;
+  const { preview, noPicture } = s.point;
   const words3 = [preview ? kindOf(preview) : null, answerWord(s)].filter((word) => word !== null);
   const name = `${s.number}. ${oneLine5(s.point.name)}${words3.length > 0 ? ` (${words3.join(", ")})` : ""}`;
   const text3 = oneLine5(s.point.text);
-  return text3 ? `${name}: ${text3}` : name;
+  return [text3 ? `${name}: ${text3}` : name, ...noPicture ? [`(${noPictureText(noPicture)})`] : []].join(" ");
 }
 function pointLinesOf(item, last, sending) {
   const points = item ? itemWithSent(item, last, sending).points : void 0;

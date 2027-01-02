@@ -49,6 +49,7 @@ test('a preview links to a local file or an https page, and any other address is
   assert.deepEqual(links('Shot'), ['file:///work/shot.png', 'file:///work/shot.png'])
   assert.deepEqual(links('Vector'), ['file:///work/logo.svg', 'file:///work/logo.svg'])
   assert.deepEqual(links('Site'), ['https://example.com/design', 'https://example.com/design'])
+  assert.equal(shot('Site').querySelector('.media')?.textContent, 'https://example.com/design')
   for (const name of ['Script', 'Plain', 'Data']) {
     assert.deepEqual(links(name), [])
     assert.equal(shot(name).querySelector('img, iframe') === null, true)

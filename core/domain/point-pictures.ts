@@ -19,6 +19,9 @@ export type PictureSize = { width: number; height: number }
  */
 export type PictureCopy = { path: string; size: PictureSize | null } | { problem: string }
 
+/** What a look shows in place of a picture, given why the host kept none. */
+export const noPictureText = (problem: string): string => `No picture: ${problem}`
+
 /** The pictures a tool call names, each by the path it gives. */
 export type PointPictures = ReadonlyMap<string, PictureCopy>
 

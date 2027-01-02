@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-02T03:34:49.803Z. 1520866 characters follow.
+// Built at 2027-01-02T05:28:00.598Z. 1521001 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -1501,6 +1501,7 @@ var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
 var PICTURE_MAX_SIDE = 8000;
 var PICTURE_PATH = /^\/.*\.(?:png|jpe?g|webp|gif|svg)$/i;
 var isPicture = (preview) => PICTURE_PATH.test(preview);
+var noPictureText = (problem) => `No picture: ${problem}`;
 var NO_POINT_PICTURES = new Map;
 var asciiAt = (bytes, start, length) => Array.from(bytes.subarray(start, start + length), (byte) => String.fromCharCode(byte)).join("");
 function numberAt(bytes, start, count, isLittle = false) {
@@ -7202,11 +7203,11 @@ function answerWord(s) {
   return isOk(s) ? "OK" : "commented";
 }
 function pointLine(s) {
-  const { preview } = s.point;
+  const { preview, noPicture } = s.point;
   const words = [preview ? kindOf(preview) : null, answerWord(s)].filter((word) => word !== null);
   const name = `${s.number}. ${oneLine2(s.point.name)}${words.length > 0 ? ` (${words.join(", ")})` : ""}`;
   const text = oneLine2(s.point.text);
-  return text ? `${name}: ${text}` : name;
+  return [text ? `${name}: ${text}` : name, ...noPicture ? [`(${noPictureText(noPicture)})`] : []].join(" ");
 }
 function pointLinesOf(item, last, sending) {
   const points = item ? itemWithSent(item, last, sending).points : undefined;
@@ -15341,7 +15342,7 @@ function pointView(s, field, before, row, look) {
     picture: pictureIn(preview),
     before: before && asWas(before),
     open: openButton(row, s.point, look),
-    noPicture: noPicture ? `No picture: ${noPicture}` : null,
+    noPicture: noPicture ? noPictureText(noPicture) : null,
     mark: markOf(s, isOutdated),
     isSent: answer !== null && !s.isNew,
     comment,
