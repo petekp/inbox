@@ -165,6 +165,7 @@ const askRow = (key: SessionKey, ask: SummaryAsk): ScopedAskRow => ({
   sessionName: key,
   parentName: null,
   shortName: 'Session',
+  stoppedName: null,
   lineage: [],
   lineageKeys: [],
   host: 'local',
