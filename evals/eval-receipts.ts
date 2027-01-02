@@ -10,7 +10,7 @@ import { redactSecrets, redactValue } from './eval-redact'
 const ROOT = process.env.INBOX_EVAL_ROOT ?? process.cwd()
 
 function git(args: string[]): string {
-  return execFileSync('git', ['-C', ROOT, ...args], { encoding: 'utf8' }).trim()
+  return execFileSync('git', ['-C', ROOT, ...args], { encoding: 'utf8', maxBuffer: Infinity }).trim()
 }
 
 function version(cli: string): string | null {
