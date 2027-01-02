@@ -247,7 +247,7 @@ export async function askAndWriteStatus<S extends Session>(
       readRemovedAt,
       read.endedPrs,
       input.last?.goal?.releasedSetAt ?? null,
-      input.last?.goal?.agentSetAt ?? null,
+      input.last?.milestones ?? [],
     )
     if (!isWritten) return applied
     const noticed = withChangeNoted(before, applied.ledger.overview, isActiveReply(call.exchange), now)
