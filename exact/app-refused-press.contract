@@ -42,7 +42,7 @@ members App
   // most, so that line takes the place of "Sending…" with no other line or gap between them.
   state listReadFor = ""
   state hasListWaited = false
-  derive awaitsList = submittedSession == selectedSession and not disconnected and submittedDraft == "" and not isSaidInSummary(submittedRow) and not hasListWaited and (listReadFor != receiptId or pending(inbox))
+  derive awaitsList = submittedSession == selectedSession and submittedDraft == "" and not isSaidInSummary(submittedRow) and not hasListWaited and (listReadFor != receiptId or pending(inbox))
   task listAfterRefusal when hasPressFailed and listReadFor != receiptId key=receiptId
     after(1, readListAfterRefusal)
   action readListAfterRefusal
