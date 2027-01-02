@@ -64,7 +64,7 @@ members App
   derive replyTabMatches = (nav.tab == "asks" and inbox.asks.map(r => r.id).includes(activeDraft.row)) or (nav.tab == "findings" and inbox.findings.map(r => r.id).includes(activeDraft.row))
   derive isReplyChoiceOpen = nav.tab == "status" and isChoiceOpen(inbox.statusDecided, activeDraft.row) and isOpenChoice(inbox, activeDraft.row)
   derive isReplyRowOpen = not replyRowSettles and (isReplyChoiceOpen or (nav.tab == "status" and statusOpenAsk == activeDraft.row) or (replyTabMatches and selected == activeDraft.row) or (openListed != "" and openListed == activeDraft.row))
-  derive replyVisible = replyOpen and not isGoalFieldDone and ((replyIsDetached and ((hasText(activeDraft) and not isFieldSent) or apartReply == replyId)) or (replyIsGoal and nav.tab == "status") or isReplyRowOpen)
+  derive replyVisible = replyOpen and not isGoalFieldDone and not (replyIsDetached and isFieldTaken) and ((replyIsDetached and ((hasText(activeDraft) and not isFieldSent) or apartReply == replyId)) or (replyIsGoal and nav.tab == "status") or isReplyRowOpen)
   derive replyIsClosed = matchingInbox and not replyIsGoal and (replyRowSettles or not hasOpenRow(inbox, activeDraft.row))
   derive isReplyHeld = heldReply != "" and heldReply == replyId
   derive isWritingToSettledRow = replyOpen and matchingInbox and replyIsDetached and apartReply != replyId and draft.trim() != "" and not isFieldSent
