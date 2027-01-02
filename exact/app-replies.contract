@@ -54,7 +54,7 @@ members App
     after(1000, forgetRefusal)
   action forgetRefusal
     refusedRow = ""
-  derive isDeliveryStuck = disconnected or (not isRefusalUnread and (isSendUnconfirmed or (mutationError != "" and errorPress == receiptId) or (submittedSession == selectedSession and receiptId != "" and receiptError != "")))
+  derive isDeliveryStuck = disconnected or (not isRefusalUnread and (isSendUnconfirmed or (mutationError != "" and errorPress == receiptId) or shownReceiptError != ""))
   resource replyPlan = planReplies(ReplyInput(drafts=drafts, sent=savedReplies.sent.concat(submittedReply), session=selectedSession, openDraft=(replyVisible or isGoalFieldDone or isRefusalUnread ? replyId : closedGoalDraft), isDeliveryStuck=isDeliveryStuck, settled=(matchingInbox ? settledFeedback(inbox) : []))) as shape ReplyPlan else empty() transient
   state apartReply = ""
   state focusedField = ""

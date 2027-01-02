@@ -136,8 +136,6 @@ component App
     after(1, refreshRecovery)
   task pollReceipt when connView.pollReceipt
     every(500, refreshReceipt)
-  task rejected when (draftsLoaded or submittedDraft == "") and receiptId != "" and receipt.id == receiptId and current(receipt) and terminalReceipt(receipt.state) key=receipt.id
-    after(1, settlePending)
   task confirmed when hasConfirmedReceipt and not isGoalUnshown key=receipt.id
     after(1, finishPress)
 

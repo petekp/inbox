@@ -1,4 +1,4 @@
-use Inbox, listedRows, LocalFeedback, rowsIn, rowVersionOf from "./model.contract"
+use Inbox, listedRows, LocalFeedback, rowsIn, rowVersionOf, terminalReceipt from "./model.contract"
 use isNotSent from "./not-sent.contract"
 
 // Whether tab `tab` draws row `row`, or group `row` of its rows, with the buttons it was pressed by. `openRow` is the row that is open in the list of
@@ -37,6 +37,24 @@ members App
     errorPress = id
     errorSession = submittedSession
     errorRow = submittedRow
+  derive hasPressFailed = (draftsLoaded or submittedDraft == "") and receiptId != "" and receipt.id == receiptId and current(receipt) and terminalReceipt(receipt.state)
+  // The row's own "Not sent: …" comes with the list. The press stays out until the list is read once more, for a second at
+  // most, so that line takes the place of "Sending…" with no other line or gap between them.
+  state listReadFor = ""
+  state hasListWaited = false
+  derive awaitsList = isSendingRow and submittedDraft == "" and not isSaidInSummary(submittedRow) and not hasListWaited and (listReadFor != receiptId or pending(inbox))
+  task listAfterRefusal when hasPressFailed and listReadFor != receiptId key=receiptId
+    after(1, readListAfterRefusal)
+  action readListAfterRefusal
+    listReadFor = receiptId
+    hasListWaited = false
+    refresh inbox
+  task listWaited when hasPressFailed and listReadFor == receiptId key=receiptId
+    after(1000, stopListWait)
+  action stopListWait
+    hasListWaited = true
+  task rejected when hasPressFailed and listReadFor == receiptId and not awaitsList key=receiptId
+    after(1, settlePending)
   derive isWhySaid = isWhyOnRow(inbox, nav.tab, mutationErrorRow, statusOpenAsk, mutationError)
   derive isWhyInSummary = isWhySaid and matchingInbox and not helpShown and isSaidInSummary(mutationErrorRow)
   // The Status keeps the reason, and a turn that starts later takes it away. An open goal field still needs it after that.
