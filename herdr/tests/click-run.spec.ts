@@ -14,10 +14,10 @@ import {
   startedAfresh,
   toAll,
   toTab,
+  waitForLock,
 } from './agents'
 import type { Panel } from './agents'
 import { allOf, typeIn } from './gpui-stand-in'
-import { PRESS_GUARD_MS } from '../../core/view/timing'
 
 beforeEach(startedAfresh)
 
@@ -107,7 +107,7 @@ test('a later click of a run that began on a row switches no tab', async () => {
 test('a double-click on an answer sends it once and turns no row that moved under the pointer', async () => {
   const panel = await onAsks()
   panel.click(found(panel.paint(), pageRow('d12')))
-  later(PRESS_GUARD_MS + 1)
+  waitForLock(panel, later)
   const answer = allOf(found(panel.paint(), pageRow('d12'))).find(n => n.id?.startsWith('button ') && n.click)
   if (answer === undefined) throw new Error('no answer is drawn')
   panel.click(answer, {}, 1)

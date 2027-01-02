@@ -8,7 +8,6 @@ import { RUNNING_PULSE_MS } from '../../core/view/timing'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { actionLabel } from '../../core/view/rows'
 import type { Button, Mark } from './blocks'
-import { foldOf } from './fold-all'
 import {
   BUTTON_H,
   BUTTON_PAD_X,
@@ -50,7 +49,8 @@ import { HEIGHT_SPRING } from '../../core/view/springs'
  * empty. One in a form that is leaving holds the opacity it shows, so it goes with that form and never sooner. A row
  * can be drawn after its page was worked out, as when a hidden pane comes back, so a timed button whose time ended
  * since draws spent. A button of a block that is leaving draws but takes no clicks, so the block keeps its height as it
- * fades. A button that takes no clicks shows no hover or pressed change. A button that `canWrap` narrows to its line
+ * fades. A button that takes no clicks shows no hover or pressed change. Nor does one that is locked, whose clicks are
+ * dropped here, so they never reach the row around it. A button that `canWrap` narrows to its line
  * and wraps its label onto more lines, growing a line's height for each. A timed button keeps one line, since its time
  * left fills it. A button on a tinted fill, such as a banner's, names that fill as `under`. A recommended answer on a
  * line `room` wide draws its label as `shownLabel` says.
@@ -110,6 +110,7 @@ export function buttonEl(
     runsOutAt === undefined
       ? el.opacity(opacity)
       : fadeEl(el, `timed ${b.id}`, opacity, { duration, isStopped: isInert }, fadesFrom)
+  const isLocked = p.isLocked(b)
   const shownEl = (el: Element) => (runsOutAt === undefined ? el : timedEl(el, 1, 0))
   if (b.isOut) return shownEl(shaped.border_color(t.input).text_color(labelColor)).disabled(true)
   const inTone =
@@ -120,8 +121,9 @@ export function buttonEl(
         : shaped.text_color(labelColor)
   if (b.isSpent) return timedEl(inTone, 0, LEAVE_FADE_MS)
   if (isInert) return shownEl(inTone)
-  const live =
-    b.emphasis === 'primary'
+  const live = isLocked
+    ? inTone
+    : b.emphasis === 'primary'
       ? inTone
           .hover(s => s.bg(filledHoverOf(t)).border_color(filledHoverOf(t)))
           .active(s => s.bg(filledPressedOf(t)).border_color(filledPressedOf(t)))
@@ -131,7 +133,7 @@ export function buttonEl(
 
   return shownEl(live).on_click((e, cx) => {
     cx.stop_propagation()
-    if (p.takesClick(e, foldOf(b.does))) p.press(b, cx, e.modifiers.alt)
+    if (p.takesPress(e, b)) p.press(b, cx, e.modifiers.alt)
   })
 }
 

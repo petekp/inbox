@@ -5,7 +5,7 @@ import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { demoSession } from '../../core/view/demo'
 import { emptySession } from '../../core/view/session-files'
 import { SETTLED_MS } from '../../core/view/timing'
-import { HERE, openHelp, paintPage, pathOf, reread } from './agents'
+import { HERE, openHelp, paintPage, pathOf, reread, waitForLock } from './agents'
 import { steps } from './counted-mod'
 import { NOW } from './fixtures'
 import {
@@ -166,6 +166,7 @@ for (const { name, on, idOf } of PAGES) {
 
     letDraw()
     drawnAgain(panel, later)
+    waitForLock(panel, later)
     field.submit()
     await panel.settle()
     expect(pressesSent()).toMatchObject([{ press: { action: 'type', id: 'd11', text: 'Pinch' } }])

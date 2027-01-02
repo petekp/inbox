@@ -7,14 +7,17 @@ import { shortHash } from './short-hash'
 
 /**
  * What must still hold when a host applies a press, or it sends nothing: the row as the look drew it, the head commit
- * of the PR the look drew, or a time the press must run before. A Cancel names the time of the press it takes back, so
- * it leaves the message of a newer press on the row alone.
+ * of the PR the look drew, or a time the press must run before. A Cancel names the time of the press it takes back, and
+ * an Undo on a row with no held message names `NOTHING_HELD`, so each leaves the message of a newer press on the row alone.
  */
 export type Precondition =
   | { kind: 'row-version'; row: string; version: string }
   | { kind: 'pr-head-sha'; ref: string; sha: string }
   | { kind: 'held-press'; row: string; at: number }
   | { kind: 'expires-at'; at: number }
+
+/** The `at` of a `held-press` check from a row that was drawn with no held message. */
+export const NOTHING_HELD = 0
 
 /** How long a press written for a host to apply later stays good: a Herdr look's press file or a companion's command. */
 export const PRESS_LIFETIME_MS = 24 * 60 * 60_000
@@ -145,7 +148,7 @@ export function refusal(
     if (c.kind === 'held-press') {
       const last = s.lastActions[c.row]
       const isNewerHeld = last?.delivery?.state === 'held' && last.at !== c.at
-      if (isNewerHeld) return 'This Cancel was for an earlier press, so the newer one still goes.'
+      if (isNewerHeld) return 'That was for an earlier press, so the newer one still goes.'
     }
     if (c.kind === 'expires-at' && now >= c.at) return 'This press is too old to run. Nothing was sent.'
   }

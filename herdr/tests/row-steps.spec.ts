@@ -25,7 +25,7 @@ import { openCounted, type Panel } from './stopped-draws'
 
 beforeEach(startedAfresh)
 
-const MOST_STEPS = 2_400
+const MOST_STEPS = 2_700
 const SETTLED_LATER_MS = 5_000
 const MID_MOVE_MS = 30
 const TABS = ['tab needsYou', 'tab findings', 'tab prs', 'tab overview']

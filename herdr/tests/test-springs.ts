@@ -7,13 +7,15 @@ type Spring = { x: number; v: number; target: number | undefined; config: Config
 export class Springs {
   states = new Map<string, Spring>()
 
+  constructor(private readonly side: 'height' | 'top' = 'height') {}
+
   declare(root: Painted) {
     const seen = new Set<string>()
     const walk = (n: Painted) => {
-      const config = n.springs.get('height')
+      const config = n.springs.get(this.side)
       if (n.id !== null && config) {
         seen.add(n.id)
-        const h = n.style.h
+        const h = this.side === 'top' ? n.style.top : n.style.h
         const state = this.states.get(n.id)
         if (h === undefined) this.states.set(n.id, { x: NaN, v: 0, target: undefined, config })
         else if (!state || state.target === undefined) this.states.set(n.id, { x: h, v: 0, target: h, config })

@@ -8314,6 +8314,7 @@ function upgradeLastActions(saved) {
 }
 
 // ../core/domain/preconditions.ts
+var NOTHING_HELD = 0;
 var PRESS_LIFETIME_MS = 24 * 60 * 60000;
 var REMOTE_PRESS_EXPIRY_MS = 2 * 60000;
 function withRemoteExpiry(when, now, expiryMs = REMOTE_PRESS_EXPIRY_MS) {
@@ -8403,7 +8404,7 @@ function refusal(s, when, now) {
       const last = s.lastActions[c.row];
       const isNewerHeld = last?.delivery?.state === "held" && last.at !== c.at;
       if (isNewerHeld)
-        return "This Cancel was for an earlier press, so the newer one still goes.";
+        return "That was for an earlier press, so the newer one still goes.";
     }
     if (c.kind === "expires-at" && now >= c.at)
       return "This press is too old to run. Nothing was sent.";
@@ -12509,6 +12510,10 @@ function pressTurnsOf({ presence, lastActions }, { listInput }, notes, now) {
 
 // ../core/view/feedback.ts
 var notSentOf = (f) => f?.is === "notSent" ? f : f?.is === "local" ? f.unsent ?? null : null;
+function besideNotSent(f, saved) {
+  const unsent = notSentOf(saved);
+  return f.is === "local" && unsent ? { ...f, unsent } : f;
+}
 function markedFeedbackText(f, isMarkDone, look) {
   return f.is === "done" && isMarkDone ? f.label : feedbackText(f, look);
 }
@@ -12903,7 +12908,8 @@ function prPlan(row, actions, outside) {
   return { actions: shown, sessionKey: sessionKeyOf(reason, outside) };
 }
 function isMergeOffered(shown, row, retry) {
-  const isPressed = row.out.includes("pr-merge") || retry !== null && isMergePress(retry.press);
+  const isOnItsWay = row.out.includes("pr-merge") || row.pressing.includes("pr-merge");
+  const isPressed = isOnItsWay || retry !== null && isMergePress(retry.press);
   return shown === null ? isPressed : shown.status === "ready";
 }
 function retryAction(retry) {
@@ -12934,6 +12940,7 @@ function needCounts(needs) {
   return { conflicts: count(CONFLICT_NEED), checks: count(CHECK_NEED), comments: count(COMMENT_NEED) };
 }
 var mergeNeed = ({ ref, headSha = "" }) => `merge:${ref}@${headSha}`;
+var isMergeOf = (need, ref) => need.startsWith(mergeNeed({ ref, headSha: "" }));
 var orderNeed = (refs, first) => `order:${refs.join(",")}:${first.ref}@${first.headSha ?? ""}`;
 function mayStillStand(pr, need) {
   if (need === CONFLICT_NEED)
@@ -12996,11 +13003,11 @@ function needsOffered(item, pr, repo) {
   const [, work = "", named = ""] = OFFER.exec(item.ask.trim()) ?? [];
   return namedPrs(named, [pr.ref], repo).includes(pr.ref) ? needsNamed(work, pr) : [];
 }
-function answersMerge({ how, item, at }, pr, repo) {
+function answersMerge({ how, item, at }, ref, since, repo) {
   const isByPerson = how === "answered" || how === "dismissed";
-  if (!isByPerson || item?.kind !== "question" || at < (pr.readySince ?? 0))
+  if (!isByPerson || item?.kind !== "question" || at < since)
     return false;
-  return /\bmerg/i.test(textOf3(item)) && isNamedIn(item, pr.ref, repo);
+  return /\bmerg/i.test(textOf3(item)) && isNamedIn(item, ref, repo);
 }
 
 // ../core/domain/session-repos.ts
@@ -13515,18 +13522,18 @@ function fixMove(ref, needs) {
   const label = comments > 0 ? "Address all" : conflicts > 0 ? "Fix all" : "Fix";
   return { press: { action: "pr-fix-all", ref }, label, needs };
 }
-function mergeMoves({ is, refs, needs, ready = [] }) {
+function mergeMoves({ is, refs, needs, ready }) {
   const [first] = refs;
-  if (first === undefined)
+  if (first === undefined || ready?.length === 0)
     return [];
   if (is === "merge")
     return [{ press: { action: "pr-merge", ref: first }, label: "Merge", needs }];
   const only = prNumberText(first);
-  const merges = ready.map(mergeNeed);
+  const merges = (ready ?? []).map(mergeNeed);
   const alone = refs.length === 1 ? "Merge" : `Merge ${only}`;
-  if (ready.length <= 1)
+  if (merges.length <= 1)
     return [{ press: { action: "pr-merge-order", ref: first }, label: alone, needs: merges }];
-  const label = ready.length === refs.length ? `Merge all ${refs.length}` : `Merge the first ${ready.length}`;
+  const label = merges.length === refs.length ? `Merge all ${refs.length}` : `Merge the first ${merges.length}`;
   return [
     { press: { action: "pr-merge-order", ref: first }, label, needs: merges },
     { press: { action: "pr-merge-first", ref: first }, label: `Only ${only}`, needs: merges.slice(0, 1) }
@@ -17038,6 +17045,98 @@ function pointLinesOf(item, last, sending) {
 `) : null;
 }
 
+// ../core/view/merge-order.ts
+function hasEnded(views, lastActions, ref) {
+  const view = views[ref];
+  if (view)
+    return view.state !== "OPEN";
+  const mark = dismissal(lastActions, ref);
+  return mark !== null && prCloseOf(mark).how !== "dismissed";
+}
+var nextInOrder = ({ prOrder }, views, lastActions) => prOrder?.refs.find((ref) => !hasEnded(views, lastActions, ref)) ?? null;
+function standingOrder(s) {
+  const { ledger, prViews } = s;
+  const order = ledger.prOrder;
+  if (!order)
+    return [];
+  const own = ownOpenPrs(s);
+  const tracked = trackedPrRefs(prViews, ledger);
+  const holdOf = (ref) => {
+    const view = prViews.views[ref];
+    if (order.dismissed.includes(ref) && !tracked.has(ref))
+      return "dismissed";
+    if (!view)
+      return prViews.unread?.[ref] === undefined ? "unread" : "unreadable";
+    if (!own.has(ref))
+      return "elsewhere";
+    return view.isDraft ? "draft" : null;
+  };
+  const left = order.refs.filter((ref) => !hasEnded(prViews.views, s.lastActions, ref));
+  const standing = left.map((ref) => ({ ref, hold: holdOf(ref) }));
+  return standing.slice(0, standing.findLastIndex(({ hold }) => hold !== "dismissed") + 1);
+}
+function orderGap(s, refs) {
+  const ranked = refs.filter((ref) => s.ledger.prOrder?.refs.includes(ref));
+  const first = standingOrder(s).slice(0, ranked.length).find(({ ref }, n) => ref !== ranked[n]);
+  if (!first)
+    return null;
+  return `${capitalized(prName(first.ref, s.prViews.views[first.ref]?.number))} comes first in the merge order and has not merged.`;
+}
+
+// ../core/view/unsent-merges.ts
+var ORDER_PRESSES = ["pr-merge-order", "pr-merge-first"];
+var isMergeUnsent = (last, actions, turns) => last !== undefined && actions.includes(last.action) && last.delivery?.state === "failed" && !isTurnDoneSince(last, turns);
+function isMergeQuestionClosed({ closed, prOrder }, since) {
+  const asked = closed.filter((c) => c.item?.prAsk === undefined);
+  return asked.some((c) => prOrder?.refs.some((ref) => answersMerge(c, ref, since, parseRef(ref).repo)));
+}
+function isReasonOver(order, { ledger, lastActions, views }) {
+  const refs = ledger.prOrder?.refs ?? [];
+  const isOtherOrder = order.needs?.some((need) => refs.some((ref) => isMergeOf(need, ref))) === false;
+  const next = nextInOrder(ledger, views, lastActions);
+  const reached = next === null ? refs : refs.slice(0, refs.indexOf(next) + 1);
+  const presses = reached.flatMap((ref) => pressesOf(lastActions[prMarkId(ref)]));
+  const isAnswered = presses.some((press) => isMessagePress(press) && press.kind !== "mark" && press.at > order.at);
+  return order.dismissedAt !== undefined || isOtherOrder || isAnswered || isMergeQuestionClosed(ledger, order.at);
+}
+function isOrderUnsent(saved) {
+  const order = saved.lastActions[MERGE_ORDER_ID];
+  if (order === undefined || !isMergeUnsent(order, ORDER_PRESSES, saved.turns))
+    return false;
+  return nextInOrder(saved.ledger, saved.views, saved.lastActions) !== null && !isReasonOver(order, saved);
+}
+function unsentRow(saved) {
+  const { ledger, lastActions, views } = saved;
+  if (!isOrderUnsent(saved))
+    return null;
+  const next = nextInOrder(ledger, views, lastActions);
+  const isOpen = (id) => ledger.items.some((i) => i.id === id);
+  const workRow = ledger.items.find((i) => i.prAsk?.is === "work" && i.prAsk.refs[0] === next);
+  return isOpen(MERGE_ORDER_ID) ? MERGE_ORDER_ID : workRow?.id ?? null;
+}
+function withOrderUnsent(own, id, saved) {
+  const order = saved.lastActions[MERGE_ORDER_ID];
+  if (order === undefined || own?.is === "note")
+    return own;
+  if (id === MERGE_ORDER_ID)
+    return own?.is === "notSent" && isReasonOver(order, saved) ? null : own;
+  const unsent = unsentRow(saved) === id ? notSentOf(pressStatus(MERGE_ORDER_ID, order, saved.turns, saved.now)) : null;
+  if (unsent === null)
+    return own;
+  return own?.is === "local" ? besideNotSent(own, unsent) : unsent;
+}
+function orderPressAfter(s, { dismissed, reopened, now }) {
+  const order = s.lastActions[MERGE_ORDER_ID];
+  if (order === undefined)
+    return {};
+  const { dismissedAt, ...said } = order;
+  const isThatDismiss = (c) => c.id === reopened && c.at === dismissedAt;
+  if (reopened !== undefined && s.ledger.closed.some(isThatDismiss))
+    return { [MERGE_ORDER_ID]: said };
+  const isSaidThere = dismissed !== undefined && unsentRow({ ...s, views: s.prViews.views, turns: s.presence }) === dismissed;
+  return isSaidThere ? { [MERGE_ORDER_ID]: { ...order, dismissedAt: now } } : {};
+}
+
 // ../core/view/view.ts
 function inboxView({
   ledger,
@@ -17197,7 +17296,9 @@ function inboxView({
     const placing = row.finding ? placingFor.findings : placingFor.needsYou;
     const state = base.is === "settled" ? withUndoSpace(base, placing) : base;
     const last = lastThere(lastActions[row.id], row);
-    const feedback = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt);
+    const own = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt);
+    const saved = { ledger, lastActions, views: prViews, turns, now };
+    const feedback = state.is === "open" ? withOrderUnsent(own, row.id, saved) : own;
     const actions = actionsOf(row, prAsk ? prPressesOf(row.id, prAsk) : rowPresses(row.id, last, { turns, now }, { reportedAt: row.item?.reportedAt }), state, undoOut.includes(row.id), canScrollConversation);
     const held = state.is === "open" ? heldWorkOf(ledger.overview, row.id) : [];
     const isSettledByLast = state.is === "settled" && last?.at === state.at;
@@ -17386,10 +17487,20 @@ function withReadFailed(sync) {
 // ../core/view/press-preconditions.ts
 function drawnVersions(s, rowIds, prs, drawn = s.lastActions) {
   const isDrawnHeld = ([id, last]) => isHeldSend(last) && drawn[id]?.at === last.at;
+  const closed = new Set([...s.ledger.closed, ...s.ledger.closedFindings].map((c) => c.id));
+  const isNothingHeld = (id) => closed.has(id) && !isHeldSend(s.lastActions[id]) && !isHeldSend(drawn[id]);
+  const undoneAt = (id) => {
+    const last = s.lastActions[id];
+    const isOnItsWay = last?.delivery?.state === "queued" || last?.delivery?.state === "unconfirmed";
+    return isOnItsWay ? last.at : NOTHING_HELD;
+  };
   return {
     rows: rowVersions(s, rowIds),
     prHeads: Object.fromEntries(prs.flatMap((pr) => pr.headSha === undefined ? [] : [[pr.ref, pr.headSha]])),
-    held: Object.fromEntries(Object.entries(s.lastActions).filter(isDrawnHeld).map(([id, last]) => [id, last.at]))
+    held: {
+      ...Object.fromEntries(rowIds.filter(isNothingHeld).map((id) => [id, undoneAt(id)])),
+      ...Object.fromEntries(Object.entries(s.lastActions).filter(isDrawnHeld).map(([id, last]) => [id, last.at]))
+    }
   };
 }
 var cancelledAt = (view, p) => !isPrPress(p) && p.action === "undo" ? view.drawnVersions.held?.[p.id] ?? null : null;
@@ -24925,42 +25036,6 @@ async function recoverStrandedCommands(host, current) {
   return after;
 }
 
-// ../core/view/merge-order.ts
-function hasEnded({ prViews, lastActions }, ref) {
-  const view = prViews.views[ref];
-  if (view)
-    return view.state !== "OPEN";
-  const mark = dismissal(lastActions, ref);
-  return mark !== null && prCloseOf(mark).how !== "dismissed";
-}
-function standingOrder(s) {
-  const { ledger, prViews } = s;
-  const order = ledger.prOrder;
-  if (!order)
-    return [];
-  const own = ownOpenPrs(s);
-  const tracked = trackedPrRefs(prViews, ledger);
-  const holdOf = (ref) => {
-    const view = prViews.views[ref];
-    if (order.dismissed.includes(ref) && !tracked.has(ref))
-      return "dismissed";
-    if (!view)
-      return prViews.unread?.[ref] === undefined ? "unread" : "unreadable";
-    if (!own.has(ref))
-      return "elsewhere";
-    return view.isDraft ? "draft" : null;
-  };
-  const standing = order.refs.filter((ref) => !hasEnded(s, ref)).map((ref) => ({ ref, hold: holdOf(ref) }));
-  return standing.slice(0, standing.findLastIndex(({ hold }) => hold !== "dismissed") + 1);
-}
-function orderGap(s, refs) {
-  const ranked = refs.filter((ref) => s.ledger.prOrder?.refs.includes(ref));
-  const first = standingOrder(s).slice(0, ranked.length).find(({ ref }, n) => ref !== ranked[n]);
-  if (!first)
-    return null;
-  return `${capitalized(prName(first.ref, s.prViews.views[first.ref]?.number))} comes first in the merge order and has not merged.`;
-}
-
 // ../core/view/held-pr-press.ts
 function rowsOfPress(lastActions, id) {
   const last = lastActions[id];
@@ -25012,15 +25087,20 @@ function heldPrRefusal(s, rows, readSince) {
 function prPressRefusal(s, press, readSince) {
   return press.ref === null ? orderRefusal(s, press, readSince) : onePrRefusal(s, { ...press, ref: press.ref }, headNamedIn(press.message), readSince);
 }
+var NO_ADDRESSES = "These PRs have no web address, so Inbox cannot check them together.";
 function orderRefusal(s, press, readSince) {
   const merges = mergesNamedIn(press.message);
   if (merges.length === 0)
     return "The PRs could not be checked for new commits.";
+  const areAlike = merges.filter(({ url }) => url === "").length > 1;
+  if (areAlike)
+    return NO_ADDRESSES;
   const views = Object.values(s.prViews.views);
   const going = [];
   for (const { url, head } of merges) {
     const named = views.filter((view) => view.url === url);
-    const pr = named.find(({ ref }) => s.ledger.prOrder?.refs.includes(ref)) ?? named[0];
+    const ranked = named.filter(({ ref }) => s.ledger.prOrder?.refs.includes(ref));
+    const pr = (url === "" ? ranked.find(({ headSha }) => headSha === head) : undefined) ?? ranked[0] ?? named[0];
     if (!pr)
       return "A PR in this order is no longer tracked in this session.";
     const refusal = onePrRefusal(s, { ...press, ref: pr.ref, action: "pr-merge" }, head, readSince);
@@ -25088,13 +25168,19 @@ function changeSincePress(s, pr, { action, rows, message }, head, name) {
 }
 
 // ../core/view/row-press-applied.ts
-function onOneRow({ ledger, lastActions }, p, ctx) {
+function onOneRow(s, p, ctx) {
+  const { ledger, lastActions } = s;
   const r = applyPress(ledger, lastActions[p.id], p, ctx);
   if ("stale" in r)
     return r;
+  const order = orderPressAfter(s, {
+    ...p.action === "dismiss" ? { dismissed: p.id } : {},
+    ...r.reopenedId ? { reopened: r.reopenedId } : {},
+    now: ctx.now
+  });
   return {
     ledger: r.ledger,
-    lasts: r.last ? { [p.id]: r.last } : {},
+    lasts: { ...order, ...r.last ? { [p.id]: r.last } : {} },
     drop: r.dropLast ? [p.id] : [],
     effects: r.effects,
     ...r.reopenedId ? { reopenedId: r.reopenedId } : {}
@@ -25432,9 +25518,10 @@ var CLOSED = leave("expired", "Closed");
 var OVER = leave("update", "No longer applies");
 var REPLACED = leave("update", "Replaced by a question");
 var mergeAsk = (pr) => `Merge \u201C${pr.title}\u201D?`;
-var orderAsk = (first, count) => {
-  const noun = forgeOfRef(first.ref) === "gitlab" ? "merge requests" : "PRs";
-  return count === 1 ? mergeAsk(first) : `Merge these ${count} ${noun} in this order?`;
+var orderAsk = (first, view, count) => {
+  const noun = forgeOfRef(first) === "gitlab" ? "merge requests" : "PRs";
+  const one = view ? mergeAsk(view) : `Merge ${prNumberText(first)}?`;
+  return count === 1 ? one : `Merge these ${count} ${noun} in this order?`;
 };
 var NEVER_SENT = () => false;
 function factsOf(s, now) {
@@ -25448,6 +25535,7 @@ function factsOf(s, now) {
     isStill: isAgentStill(s, now),
     turnEndedAt: Math.max(lastTurnEnd?.at ?? 0, lastReplyAt ?? 0),
     isSent: threadSentIn(s.lastActions),
+    isOrderUnsent: isOrderUnsent({ ...s, views: s.prViews.views, turns: s.presence }),
     questions: [...agentAsks.filter((i) => i.kind === "question"), ...questionsOnTheirWay(s)],
     tasks: agentAsks.filter((i) => i.kind === "task")
   };
@@ -25468,15 +25556,14 @@ var isMerging = ({ s, isStill }, id, action) => {
   const last = s.lastActions[id];
   return last?.action === action && (!isStill || isMessageOnItsWay(last, s));
 };
-var isMergeUnsent = ({ s }, id, action) => {
-  const last = s.lastActions[id];
-  return last?.action === action && last.delivery?.state === "failed" && !isTurnDoneSince(last, s.presence);
-};
+var isPrMergeUnsent = ({ s }, ref) => isMergeUnsent(s.lastActions[prMarkId(ref)], ["pr-merge"], s.presence);
+var withoutMerge = ({ ask }, prAsk) => ({ is: "show", ask, prAsk: { ...prAsk, ready: [] } });
 var openRow = (ledger, id) => ledger.items.find((i) => i.id === id && i.prAsk);
 function mergeOrder(f) {
   const order = f.s.ledger.prOrder;
   const standing = standingOrder(f.s);
-  const least = openRow(f.s.ledger, MERGE_ORDER_ID) ? 1 : 2;
+  const isPressed = openRow(f.s.ledger, MERGE_ORDER_ID) !== undefined || f.isOrderUnsent;
+  const least = isPressed ? 1 : 2;
   if (!order || standing.length < least)
     return null;
   const blockedAt = standing.findIndex(({ ref, hold }) => {
@@ -25492,7 +25579,7 @@ function mergeOrder(f) {
     ready: mergeable.flatMap(({ ref }) => f.own.get(ref) ?? [])
   };
 }
-var isMergeAnswered = ({ s, repo }, pr) => s.ledger.closed.some((closed) => answersMerge(closed, pr, repo));
+var isMergeAnswered = ({ s, repo }, pr) => s.ledger.closed.some((closed) => answersMerge(closed, pr.ref, pr.readySince ?? 0, repo));
 function mergeVerdict(f, pr, open, order) {
   const isShown = open?.prAsk?.is === "merge";
   if (isShown && isMerging(f, prMarkId(pr.ref), "pr-merge"))
@@ -25501,9 +25588,9 @@ function mergeVerdict(f, pr, open, order) {
   const isWanted = isReadyToMerge(pr, f.isSent) && (isShown || isMergeDue(f, pr));
   if (isWanted && !isInOrder && !isMergeAnswered(f, pr) && !isAsked(f, f.tasks, pr))
     return { is: "show", ask: mergeAsk(pr), prAsk: { is: "merge", refs: [pr.ref], needs: [mergeNeed(pr)] } };
-  const isUnsent = isShown && !isInOrder && isMergeUnsent(f, prMarkId(pr.ref), "pr-merge");
-  if (isUnsent && !isReadyToMerge(pr, f.isSent))
-    return STAY;
+  const isUnsent = !isInOrder && isPrMergeUnsent(f, pr.ref);
+  if (open?.prAsk?.is === "merge" && isUnsent && !isReadyToMerge(pr, f.isSent))
+    return withoutMerge(open, open.prAsk);
   return isShown ? OVER : HANDLED;
 }
 var isHandedOver2 = ({ s }, row) => {
@@ -25520,8 +25607,10 @@ function prVerdict(f, ref, order) {
   if (view && view.state !== "OPEN")
     return CLOSED;
   const pr = f.own.get(ref);
-  const isMergePressed = isMerging(f, prMarkId(ref), "pr-merge") || isMergeUnsent(f, prMarkId(ref), "pr-merge");
-  const isMergeKept = open?.prAsk?.is === "merge" && isMergePressed;
+  const isMergeOut = isMerging(f, prMarkId(ref), "pr-merge");
+  const isMergeKept = open?.prAsk?.is === "merge" && (isMergeOut || isPrMergeUnsent(f, ref));
+  if (!pr && view && isTracked && open?.prAsk && isMergeKept && !isMergeOut)
+    return withoutMerge(open, open.prAsk);
   if (!pr)
     return isTracked && (!view || isMergeKept) ? STAY : OVER;
   if (isAsked(f, f.questions, pr))
@@ -25536,8 +25625,7 @@ function prVerdict(f, ref, order) {
     return { is: "show", ask: pr.title, prAsk: { is: "work", refs: [ref], needs } };
   return open?.prAsk?.is === "merge" && !isMergeKept ? OVER : STAY;
 }
-var ORDER_PRESSES = ["pr-merge-order", "pr-merge-first"];
-function orderVerdict(f, order) {
+function orderVerdict(f, order, asked) {
   const open = openRow(f.s.ledger, MERGE_ORDER_ID);
   if (!order) {
     const states = open?.prAsk?.refs.map((ref) => f.s.prViews.views[ref]?.state) ?? [];
@@ -25551,27 +25639,30 @@ function orderVerdict(f, order) {
   const [first] = order.ready;
   const [next = ""] = order.refs;
   const isNextUnread = order.holds[next] === "unread" || order.holds[next] === "unreadable";
-  if (isNextUnread && open?.prAsk?.refs[0] === next)
+  const isUnsent = f.isOrderUnsent;
+  if (isNextUnread && !isUnsent && open?.prAsk?.refs[0] === next)
     return STAY;
-  const isUnsent = ORDER_PRESSES.some((action) => isMergeUnsent(f, MERGE_ORDER_ID, action));
-  const unready = open && isUnsent ? f.s.prViews.views[next] : undefined;
-  const lead = first ?? unready;
-  if (!lead)
+  const isWorkAsked = openRow(asked, prMarkId(next))?.prAsk?.is === "work";
+  const isReasonKept = isUnsent && !isWorkAsked;
+  if (!first && !isReasonKept)
     return OVER;
+  const view = first ?? f.s.prViews.views[next];
   const isAnyHandedOver = order.prs.some((pr) => isHandOffOut(f, pr));
-  const isWanted = open !== undefined || isMergeDue(f, lead) && !isAnyHandedOver;
-  const isAskedElsewhere = isMergeAnswered(f, lead) || order.prs.some((pr) => isAsked(f, f.tasks, pr));
+  const isDue = first !== undefined && isMergeDue(f, first) && !isAnyHandedOver;
+  const isWanted = open !== undefined || isUnsent || isDue;
+  const isAnswered = view !== undefined && isMergeAnswered(f, view);
+  const isAskedElsewhere = isAnswered || order.prs.some((pr) => isAsked(f, f.tasks, pr));
   if (!isWanted || isAskedElsewhere)
     return OVER;
   const { refs, holds } = order;
   const ready = order.ready.map(({ ref, headSha = "" }) => ({ ref, headSha }));
   return {
     is: "show",
-    ask: orderAsk(lead, refs.length),
+    ask: orderAsk(next, view, refs.length),
     prAsk: {
       is: "order",
       refs,
-      needs: [orderNeed(order.ranked, lead)],
+      needs: [orderNeed(order.ranked, view ?? { ref: next })],
       ready,
       ...Object.keys(holds).length > 0 ? { holds } : {}
     }
@@ -25661,11 +25752,8 @@ function withPrAsksSettled(s, now) {
   const answered = withDeclinedNeeds(s);
   const order = mergeOrder(f);
   const refs = new Set([...rows.flatMap((i) => prRowOf(i.id)?.ref ?? []), ...f.own.keys()]);
-  const verdicts = [
-    ...[...refs].map((ref) => [prMarkId(ref), prVerdict(f, ref, order)]),
-    [MERGE_ORDER_ID, orderVerdict(f, order)]
-  ];
-  const ledger = verdicts.reduce((l, [id, verdict]) => withVerdict(l, id, verdict, f), withDismissalsCurrent(answered, f));
+  const asked = [...refs].reduce((l, ref) => withVerdict(l, prMarkId(ref), prVerdict(f, ref, order), f), withDismissalsCurrent(answered, f));
+  const ledger = withVerdict(asked, MERGE_ORDER_ID, orderVerdict(f, order, asked), f);
   return ledger === s.ledger ? s : { ...s, ledger };
 }
 
@@ -31960,6 +32048,10 @@ async function startPress(host, asked, isStale, holds, commandId, when = [], pre
     const deliveryId = firstSend ? commandId ? `${commandId}:send` : host.newId() : undefined;
     const lasts = withRan(r.lasts, rowId, ran?.parts);
     const pressLasts = firstSend && deliveryId ? withDeliveryId(lasts, Object.keys(lasts), at, firstSend.text, deliveryId) : lasts;
+    const withCommand = (id, last) => {
+      const isEarlierPress = last.at === here.lastActions[id]?.at;
+      return commandId && !isEarlierPress ? { ...last, commandId } : last;
+    };
     const undoneId = !isPrPress(p) && p.action === "undo" ? undoneCommand(s, rowId) : undefined;
     const next = {
       ...here,
@@ -31967,7 +32059,7 @@ async function startPress(host, asked, isStale, holds, commandId, when = [], pre
         ...r.ledger,
         closed: r.ledger.closed.map((c) => c.id === rowId && c.at === at ? { ...c, commandId } : c)
       } : r.ledger,
-      lastActions: withLasts(here.lastActions, commandId ? Object.fromEntries(Object.entries(pressLasts).map(([id, last]) => [id, { ...last, commandId }])) : pressLasts, r.drop),
+      lastActions: withLasts(here.lastActions, Object.fromEntries(Object.entries(pressLasts).map(([id, last]) => [id, withCommand(id, last)])), r.drop),
       told: r.reopenedId ? { ...s.told, closed: s.told.closed.filter((id) => id !== r.reopenedId) } : s.told
     };
     Object.assign(pressed, {

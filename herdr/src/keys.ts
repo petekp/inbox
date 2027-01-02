@@ -3,6 +3,7 @@ import { COLLAPSE_KEY, FOLD_ALL_KEY, HERE_KEY, UNDO_KEY } from '../../core/view/
 import { shownTabs, type ShownTab } from '../../core/view/tabs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import { isKeyStop, type Block, type Button, type RowBlock } from './blocks'
+import { isLockable } from './row-lock'
 
 /** A tab as the keys see it. */
 export type KeyTab = { id: ShownTab; isSelected: boolean }
@@ -21,6 +22,7 @@ type KeyMove =
   | { is: 'tab'; tab: ShownTab }
   | { is: 'leave' }
   | { is: 'show-selected' }
+  | { is: 'show-button'; button: Button; rowId: string }
   | null
 
 const TAB_KEYS: ReadonlyMap<string, ShownTab> = new Map(shownTabs().map(t => [t.hotkey, t.id]))
@@ -45,7 +47,8 @@ const event = (e: UiEvent): KeyMove => ({ is: 'event', event: e })
  * While a text field is open, `typing` names its row: the keys type into it, and escape closes it. Under Help, only
  * ?, backspace and escape do anything, and each closes it. A key that acts on a row does nothing while `isBehind` says
  * the screen shows something else than `blocks` holds for it, or lacks a move the person made. One for the selected row
- * or header shows it instead while `isOutOfView` says it is out of the list's window.
+ * or header shows it instead while `isOutOfView` says it is out of the list's window. So does a key that answers, sends
+ * or settles while its own button is out of it, so nobody sends an answer they can't see.
  */
 export function keyMove(
   key: string,
@@ -54,7 +57,7 @@ export function keyMove(
   typing: string | null,
   isHelpShown = false,
   isBehind: (blockId?: string) => boolean = () => false,
-  isOutOfView: (blockId: string) => boolean = () => false,
+  isOutOfView: (blockId: string, button?: Button) => boolean = () => false,
 ): KeyMove {
   if (isHelpShown) return key === '?' || key === 'backspace' || key === 'escape' ? { is: 'help' } : null
   if (typing !== null) return key === 'escape' ? event({ type: 'close-field', id: typing, isDiscard: false }) : null
@@ -96,7 +99,12 @@ export function keyMove(
         : []
   const pressedOf = (buttons: readonly Button[]) => buttons.find(b => b.hotkey === key && !b.isOut)
   const pressed = pressedOf(selected?.buttons ?? [])
-  if (selected && pressed) return onShown(selected, { is: 'press', button: pressed, rowId: selected.id })
+  if (selected && pressed) {
+    const isUnseen = isLockable(pressed) && !isBehind(selected.id) && isOutOfView(selected.id, pressed)
+    return isUnseen
+      ? { is: 'show-button', button: pressed, rowId: selected.id }
+      : onShown(selected, { is: 'press', button: pressed, rowId: selected.id })
+  }
   const line = blocks.find(b => pressedOf(lineButtons(b)))
   const linePressed = line && !isBehind(line.id) ? pressedOf(lineButtons(line)) : undefined
 
