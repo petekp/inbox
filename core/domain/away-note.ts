@@ -18,10 +18,15 @@ export function asFinished(o: SessionStatus, m: Milestone): Milestone {
   return isCarried ? { ...m, changedAt: m.closedAt ?? m.changedAt } : m
 }
 
-/** The finished steps of earlier goals that the goal does not name again. */
+/**
+ * The finished steps of earlier goals that the goal does not name again. One that the person does not have yet stays
+ * beside an open step of its name, which is other work, until that one is done.
+ */
 export function pastStepsOf(o: SessionStatus): Milestone[] {
   const isNamedAgain = (past: Milestone) =>
-    o.milestones.some(m => m.id === past.id || nameKey(m.name) === nameKey(past.name))
+    o.milestones.some(
+      m => m.id === past.id || (nameKey(m.name) === nameKey(past.name) && (m.status === 'done' || !past.stillNeeds)),
+    )
 
   return (o.pastSteps ?? []).filter(m => !isNamedAgain(m))
 }
@@ -125,8 +130,8 @@ export const hasAwayCallFailed = (note: AwayNote | undefined, now: number): bool
  * `away`: work changed while they are away, between turns, and only in a session they have typed or pressed in. Apart
  * from the first call for a return, one runs at most each `AWAY_CALL_EVERY_MS`. A failed call is tried again after a
  * later turn, until a look has shown that it failed. Work that an answer from another window did not read makes only a
- * `return` call due, or two windows with other work would each call every hour. `viewerLooks` is when each viewer in another app that shows the
- * Status opened it.
+ * `return` call due, or two windows with other work would each call every hour. `viewerLooks` is when each viewer in
+ * another app that shows the Status opened it.
  */
 export function awayCallDue(s: Session, now: number, viewerLooks: readonly number[] = []): 'away' | 'return' | null {
   const o = s.ledger.overview

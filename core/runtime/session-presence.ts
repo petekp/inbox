@@ -170,7 +170,7 @@ function withNoteRead<S extends Watched>(before: Watched, after: S, startedAt: n
   if (!isShown || !isToldBy(absence.note, absence, after, endedAt)) return after
   const { back } = after.presence
   if (absence.endedAt === undefined) {
-    const seenTo = coveredTo(absence.note?.answer) ?? endedAt
+    const seenTo = Math.max(absence.note?.seenTo ?? -Infinity, coveredTo(absence.note?.answer) ?? endedAt)
     const note = { ...(noteSince(after, absence) ?? emptyAwayNote(absence.at)), seenTo }
     return { ...after, presence: { ...after.presence, awayNote: note } }
   }

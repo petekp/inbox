@@ -12,7 +12,7 @@ import {
 import { hasUncoveredChange } from '../core/domain/away-note'
 import { removeGoal, restoreGoal, setTypedGoal } from '../core/domain/status-goal-ops'
 import { applyStatus } from '../core/domain/status-ops'
-import { stepBlocks } from '../core/domain/status-steps'
+import { notInYet, stepBlocks } from '../core/domain/status-steps'
 import { upgradeStatus } from '../core/domain/status-upgrade'
 import type { Milestone, SessionStatus } from '../types'
 import { noteOf, said, withNote } from './away-helpers'
@@ -240,15 +240,46 @@ describe('work finished under a goal that changed since', () => {
       }
     })
 
-    test('leaves once a later step of its name takes its place', () => {
-      const replaced = after(
+    test('stays beside an open step of its name, and leaves once that one is done', () => {
+      const open = after(
         waiting({ stillNeeds: 'the next install' }),
         `DONE: s1 | ready\nDONE: m2 | photos import\nSERVES: s2 | -\nGOAL: Themes in the shop | working Offline sync; queued Theme list`,
         30,
       )
-      expect(stepBlocks(replaced).join()).not.toContain('not-in')
-      expect(stepBlocks(removeGoal(replaced, 40)).join()).not.toContain('not-in')
+      for (const o of [open, removeGoal(open, 40)])
+        expect(notInYet(o)).toEqual([{ id: 'm1', name: 'Offline sync', stillNeeds: 'the next install' }])
+
+      const replaced = after(open, 'DONE: m3 | syncs again', 40)
+      for (const o of [replaced, removeGoal(replaced, 50)]) expect(notInYet(o)).toEqual([])
     })
+
+    test('stays when many later steps that the person has fill the list', () => {
+      const [step] = first().milestones
+      if (!step) throw new Error('the goal has no step')
+      const later = Array.from({ length: 20 }, (_, n) => ({ ...step, id: `m${n + 50}`, name: `Step ${n}` }))
+      const o = { ...removeGoal(waiting({ stillNeeds: 'the next install' }), 30), milestones: later }
+      expect(notInYet(removeGoal({ ...o, goal: first().goal }, 40)).map(x => x.id)).toEqual(['m1'])
+    })
+
+    test('is listed once, as the work that finished it, and never as there, while a typed goal waits and after', () => {
+      const lines = 'SERVES: s1 | m2\nDONE: s1 | ready | the next install\nDONE: m2 | photos import'
+      const typed = setTypedGoal(after(first(), lines, 25), 'Ship the shop', 28)
+      const answered = after(typed, 'MILESTONE: working | Theme list', 30)
+      for (const o of [typed, answered]) expect(notInYet(o).map(x => x.id)).toEqual(['s1'])
+      expect(answered.pastSteps?.map(m => m.id)).toEqual(['m1'])
+    })
+  })
+
+  test('keeps the time it finished when a revised goal is followed by a typed one', () => {
+    const o = after(linked(), 'SET: m2 | working | crash fix in review', 22 * MIN)
+    const revised = { ...o, goal: o.goal && { ...o.goal, setAt: 40 * MIN } }
+    const carried = revised.milestones.map(m =>
+      m.status === 'done' ? { ...m, closedAt: 15 * MIN, changedAt: 40 * MIN } : m,
+    )
+    const typed = setTypedGoal({ ...revised, milestones: carried }, 'Ship the shop', 60 * MIN)
+    const answered = after(typed, 'MILESTONE: working | Theme list', 70 * MIN)
+    expect(typed.pastSteps?.length).toBeGreaterThan(0)
+    expect(answered.pastSteps).toEqual(typed.pastSteps)
   })
 
   test('does not count as changed when a revised goal names it again, and leaves when that goal opens it again', () => {

@@ -262,10 +262,13 @@ export function applyOps(
       const foundMilestone = subject || isMilestoneLate ? null : linkableMilestone(o, op.subject)
       const milestone = foundMilestone && !late.isStale(foundMilestone) ? foundMilestone : null
       const linked = subject ?? milestone
+      const holdsMetStep =
+        late.isMetPlanChanged && o.milestones.some(m => m.status === 'done' && m.id === o.serves[subject?.id ?? ''])
       if (child && subject) {
         if (child.subjectId !== null && child.subjectId !== subject.id) child.movedAt = now
         child.subjectId = subject.id
-      } else if (linked && askIds.has(op.ref)) o.askSubjects[op.ref] = linksWith(o.askSubjects[op.ref] ?? [], linked.id)
+      } else if (linked && holdsMetStep) continue
+      else if (linked && askIds.has(op.ref)) o.askSubjects[op.ref] = linksWith(o.askSubjects[op.ref] ?? [], linked.id)
       else if (linked) {
         const pr = linkedPrRef(op.ref, prs.open)
         if (pr !== null) o.prSubjects[pr] = linksWith(o.prSubjects[pr] ?? [], linked.id)
@@ -403,9 +406,11 @@ export function applyStatus(
       : last
   const o = changes ? applyOps(last, changes, now, askIds, readSetAt, readRemovedAt, prs, readMilestones) : pruned
   if (o === null) return null
+  const late = lateAnswer(last, { setAt: readSetAt, removedAt: readRemovedAt, milestones: readMilestones })
+  const [asksHeld, prsHeld] = late.isMetPlanChanged ? [NOTHING_HELD, NOTHING_HELD] : [askIds, holdingPrRefs(prs)]
   const settled = changes
     ? o
-    : settleGoal(withUnstartedQueued(o, read, now), now, readSetAt, new Map(), askIds, o, holdingPrRefs(prs), false)
+    : settleGoal(withUnstartedQueued(o, read, now), now, readSetAt, new Map(), asksHeld, o, prsHeld, false)
   const isReadBeforeRemoval = isRemovedSinceRead(settled, readRemovedAt)
   const isUndoKept = settled.goalRemoved === null || isReadBeforeRemoval
   const kept = withRemovalChecked(isUndoKept ? settled : { ...settled, goalRemoved: null }, isReadBeforeRemoval)

@@ -3,6 +3,7 @@ import { sharedAwayCalls } from '../hooks/mod/mod-away-shared'
 import { AWAY_CALL_EVERY_MS } from '../core/domain/away-note'
 import { absenceOf } from '../core/domain/presence'
 import { tellAway } from '../core/runtime/away-calls'
+import { personHere } from '../core/runtime/session-presence'
 import { withLook } from '../core/runtime/session-status'
 import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
@@ -66,6 +67,8 @@ function twoWindows(answer: string | null = AWAY_ANSWER) {
       sentences: () => noteNow()?.answer?.sentences.map(x => x.text),
       note: () => sessionView(s, clock.now, SETTLED_MS).steps.note,
       look: () => void (s = withLook(s, true, clock.now, {})),
+      act: () => void (s = personHere(s, clock.now)),
+      leave: () => void (s = withLook(s, false, clock.now, {})),
       hold: (work: Pick<Milestone, 'id' | 'name'> & Partial<Milestone>) => {
         const o = s.ledger.overview
         const [first] = o?.milestones ?? []
@@ -143,6 +146,52 @@ describe('two windows on one session', () => {
     await b.check()
     await a.check()
     expect(asked).toEqual(['a', 'b'])
+  })
+
+  test('make a call of its own on the return when the other window made the one for it first', async () => {
+    const { clock, asked, a, b } = twoWindows()
+    b.hold({ id: 'm2', name: 'Photo import' })
+    clock.now += MIN
+    a.look()
+    await a.check()
+    clock.now += 10 * MIN
+    b.look()
+    await b.check()
+    await b.check()
+    await a.check()
+    expect(asked).toEqual(['a', 'b'])
+  })
+
+  test('do not tell again what the person read here before the other window wrote', async () => {
+    const { clock, asked, a, b } = twoWindows()
+    b.hold({ id: 'm2', name: 'Photo import' })
+    await b.check()
+    b.look()
+    clock.now += MIN
+    b.leave()
+    clock.now += AWAY_CALL_EVERY_MS
+    for (const window of [a, b]) window.hold({ id: 'm3', name: 'Photo sort', changedAt: clock.now })
+    await a.check()
+    await b.check()
+    expect(asked).toEqual(['b', 'a'])
+
+    b.look()
+    clock.now += MIN
+    b.leave()
+    b.act()
+    b.look()
+    await b.check()
+    expect(asked).toEqual(['b', 'a'])
+    expect(b.note()).toBeNull()
+  })
+
+  test('agree on what is covered when the call could not read all of their work', async () => {
+    const { a, b } = twoWindows()
+    for (const window of [a, b])
+      for (let n = 2; n < 90; n++) window.hold({ id: `m${n}`, name: `Photo import for album number ${n}` })
+    await a.check()
+    await b.check()
+    expect([a.note()?.later, b.note()?.later]).toEqual([null, null])
   })
 
   test('count work as covered only when the call read it as far on, by its name in each window', async () => {

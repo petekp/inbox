@@ -149,15 +149,14 @@ const needOfStep = (m: Milestone): string => (isInUse(m) ? '' : (m.stillNeeds ??
 /**
  * `o` with its done milestones added to its past steps, each as of when it finished or last changed. One that the person
  * does not have yet says what it still needs, unless the work that finished it says so. While a typed goal waits for its
- * milestones, the steps it found finished stay as they were kept when it was typed, since typing it took their links to
- * work off. A past step that opened again goes, and so does one still to reach the person once a later step of its name
- * says where that work stands.
+ * milestones, the steps it found finished stay as they were kept, or left out, when it was typed, since typing it took
+ * their links to work off. A past step that opened again goes, and so does one still to reach the person once a later
+ * step of its name is done. Past `PAST_STEPS_KEPT`, the oldest ones the person has go first.
  */
 function withPastSteps(o: SessionStatus): SessionStatus {
   const typedAt = o.goal?.isAwaitingMilestones ? o.goal.setAt : -Infinity
-  const isKeptAlready = (m: Milestone) =>
-    m.status === 'done' && needOfStep(m) !== '' && (m.closedAt ?? m.changedAt) <= typedAt
-  const current = o.milestones.filter(m => !isKeptAlready(m))
+  const wasDoneWhenTyped = (m: Milestone) => m.status === 'done' && (m.closedAt ?? m.changedAt) <= typedAt
+  const current = o.milestones.filter(m => !wasDoneWhenTyped(m))
   const done = current
     .filter(m => m.status === 'done' && !isFiledForLater(m) && !isNeedOnWork(o, m))
     .map((m): Milestone => {
@@ -165,13 +164,21 @@ function withPastSteps(o: SessionStatus): SessionStatus {
       return { ...asFinished(o, m), ...(stillNeeds === '' ? {} : { stillNeeds }) }
     })
   const ids = new Set(current.map(m => m.id))
-  const names = new Set(current.map(m => nameKey(m.name)))
-  const isReplaced = (m: Milestone) => ids.has(m.id) || (needOfStep(m) !== '' && names.has(nameKey(m.name)))
+  const doneNames = new Set(current.filter(m => m.status === 'done').map(m => nameKey(m.name)))
+  const isReplaced = (m: Milestone) => ids.has(m.id) || (needOfStep(m) !== '' && doneNames.has(nameKey(m.name)))
   const past = o.pastSteps ?? []
   const kept = past.filter(m => !isReplaced(m))
   const isSame = done.length === 0 && kept.length === past.length
 
-  return isSame ? o : { ...o, pastSteps: [...kept, ...done].slice(-PAST_STEPS_KEPT) }
+  return isSame ? o : { ...o, pastSteps: withinKept([...kept, ...done]) }
+}
+
+/** At most `PAST_STEPS_KEPT` of `steps`, oldest first: the ones the person has go before any that still waits. */
+function withinKept(steps: Milestone[]): Milestone[] {
+  const over = Math.max(0, steps.length - PAST_STEPS_KEPT)
+  const oldestInUse = new Set(steps.filter(m => needOfStep(m) === '').slice(0, over))
+
+  return steps.filter(m => !oldestInUse.has(m)).slice(-PAST_STEPS_KEPT)
 }
 
 /**
@@ -225,7 +232,9 @@ function withNeedsOnWork(o: SessionStatus): SessionStatus {
 export function notInYet(o: SessionStatus): { id: string; name: string; stillNeeds: string }[] {
   const isUnmet = (w: Subject | Milestone) => w.status === 'done' && Boolean(w.stillNeeds)
   const subjects = o.subjects.filter(s => isUnmet(s) && s.into === null)
-  const milestones = o.milestones.filter(m => isUnmet(m) && !isNeedOnWork(o, m))
+  const wasOnWorkWhenTyped = (m: Milestone) =>
+    Boolean(o.goal?.isAwaitingMilestones) && !o.pastSteps?.some(past => past.id === m.id)
+  const milestones = o.milestones.filter(m => isUnmet(m) && !isNeedOnWork(o, m) && !wasOnWorkWhenTyped(m))
 
   return [...subjects, ...milestones, ...pastStepsOf(o).filter(isUnmet)].map(({ id, name, stillNeeds = '' }) => ({
     id,

@@ -66,11 +66,15 @@ function workLine(x: AwayWork, since: number): string {
   return facts.filter(Boolean).join(' | ')
 }
 
-/** The work that changed or is open, newest change first, as much as fits in `AWAY_WORK_CHARS`. */
-function workTold(o: SessionStatus, absence: Absence): AwayWork[] {
-  const work = awayWorkOf(o)
+/** The work that changed or is open, newest change first. */
+const workToTell = (o: SessionStatus, absence: Absence): AwayWork[] =>
+  awayWorkOf(o)
     .filter(x => isOpen(x) || movedAt(x) > absence.at)
     .sort((x, y) => movedAt(y) - movedAt(x))
+
+/** As much of `workToTell` as fits in `AWAY_WORK_CHARS`. */
+function workTold(o: SessionStatus, absence: Absence): AwayWork[] {
+  const work = workToTell(o, absence)
   let left = AWAY_WORK_CHARS
   const cut = work.findIndex(x => (left -= workLine(x, absence.at).length + 1) < 0)
 
@@ -140,13 +144,17 @@ const stateOf = (x: AwayWork): AwayWorkRead['state'] => {
   return isInUse(x) ? 'in-use' : 'still-to-come'
 }
 
-/** The work `awayPrompt` tells the call of, as the answer keeps it. */
+/**
+ * The work a call about `absence` is for, as its answer keeps it. It holds the work that `AWAY_WORK_CHARS` cuts too, so
+ * two windows with the same work agree on what the answer covers.
+ */
 export const awayWorkRead = (o: SessionStatus, absence: Absence): AwayWorkRead[] =>
-  workTold(o, absence).map(x => ({ name: nameKey(x.name), state: stateOf(x) }))
+  workToTell(o, absence).map(x => ({ name: nameKey(x.name), state: stateOf(x) }))
 
 /**
  * `answer`, from a call that another window made, for the copy `o` of this one. The call covers work of this copy when
- * it read work of that name in the same state or further on. An answer that does not say what it read covers all of it.
+ * it read work of that name in the same state or further on, or when the person has read of it here. An answer that does
+ * not say what it read covers all of it.
  */
 export function answerTaken(answer: AwayAnswer, o: SessionStatus, absence: Absence): AwayAnswer {
   const { missesFrom: _, ...taken } = answer
@@ -158,8 +166,9 @@ export function answerTaken(answer: AwayAnswer, o: SessionStatus, absence: Absen
     const isReadFurtherOn = state === 'open' || (state === 'still-to-come' && states.includes('in-use'))
     return states.includes(state) || (states.length > 0 && isReadFurtherOn)
   }
+  const toldTo = Math.max(absence.at, absence.note?.seenTo ?? -Infinity)
   const missed = awayWorkOf(o)
-    .filter(x => movedAt(x) > absence.at && movedAt(x) <= answer.coversTo && !isRead(x))
+    .filter(x => movedAt(x) > toldTo && movedAt(x) <= answer.coversTo && !isRead(x))
     .map(movedAt)
 
   return missed.length === 0 ? taken : { ...taken, missesFrom: Math.min(...missed) }

@@ -185,7 +185,10 @@ async function dueNow<S extends Session>(host: AwayStore<S>): Promise<{ now: num
 export const isAwayCallDue = async <S extends Session>(host: AwayStore<S>): Promise<boolean> =>
   (await dueNow(host)) !== null
 
-/** Takes over the newer call another window made about the same absence, with what it wrote. */
+/**
+ * Takes over the newer call another window made about the same absence, with what it wrote. One that did not read all of
+ * this window's work does not count as the call for a return here, so that this window makes its own.
+ */
 async function takeShared<S extends Session>(host: AwayHost<S>, shared: SharedAwayCalls): Promise<void> {
   const [s, now] = await Promise.all([host.read(), host.now()])
   const absence = absenceOf(s, now)
@@ -199,7 +202,9 @@ async function takeShared<S extends Session>(host: AwayHost<S>, shared: SharedAw
   await host.update(x => {
     const o = x.ledger.overview
     const written = theirs.written && o ? answerTaken(theirs.written, o, absence) : theirs.written
-    return withCallMade(x, absence.at, theirs.call, written, { now, looks })
+    const call = written?.missesFrom === undefined ? theirs.call : { ...theirs.call, isOnReturn: false }
+
+    return withCallMade(x, absence.at, call, written, { now, looks })
   })
 }
 

@@ -332,6 +332,26 @@ describe('an answer that read the plan before the agent removed its last open mi
     expect(told).toEqual(LATE.map(lines => ({ lines, ...kept })))
   })
 
+  test('leaves the goal met when it changes nothing, whatever a saved link holds', () => {
+    const o = statusOf(removed(before()))
+    const held = { ...o, askSubjects: { ...o.askSubjects, i1: ['m2'] } }
+    const apply = (read: Session) =>
+      applyStatus(
+        held,
+        parsed('NO CHANGE'),
+        4 * MIN,
+        new Set(['i1']),
+        statusOf(read).goal?.setAt ?? null,
+        null,
+        NO_PRS,
+        null,
+        statusOf(read).milestones,
+      )?.goal?.metAt
+
+    expect(apply(before())).toBe(3 * MIN)
+    expect(apply(removed(before()))).toBeNull()
+  })
+
   test('still changes the work, and what a milestone it did not touch needs', () => {
     const out = late('DONE: s1 | finds notes\nDONE: m2 | works | arrives with 3.0\nNEW: working | Side fix | started')
 
