@@ -70,6 +70,15 @@ describe('plainText', () => {
     ]
     for (const text of texts) expect(plainText(plainText(text))).toBe(plainText(text))
   })
+
+  test('removes the markers beside a color code, and keeps the code where it stood', () => {
+    const cases: [string, string][] = [
+      ['\x1b[31m- item\x1b[0m', '\x1b[31mitem\x1b[0m'],
+      ['a\x1b[31m_b_\x1b[0mc', 'a\x1b[31m_b_\x1b[0mc'],
+      ['*\x1b[31m*Merge**\x1b[0m it', '\x1b[31mMerge\x1b[0m it'],
+    ]
+    for (const [written, plain] of cases) expect(plainText(written)).toBe(plain)
+  })
 })
 
 describe('an agent record', () => {
