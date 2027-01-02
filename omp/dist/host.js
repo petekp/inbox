@@ -21732,8 +21732,6 @@ function indented(text, indent, width, maxLines, paint) {
     shown[maxLines - 1] = `${cutForEllipsis(shown[maxLines - 1], (t) => cellWidth(t) <= room)}\u2026`;
   return shown.map((l) => " ".repeat(indent) + paint(l));
 }
-var ITALIC = (s) => `\x1B[3m${s}\x1B[23m`;
-var STRIKE = (s) => `\x1B[9m${s}\x1B[29m`;
 function spanText(span, paint, s) {
   if (span.isLinkAddress)
     return s.dim(span.text);
@@ -21741,9 +21739,9 @@ function spanText(span, paint, s) {
     return s.tone("code", span.text);
   let text = span.bold ? s.bold(span.text) : paint(span.text);
   if (span.italic)
-    text = ITALIC(text);
+    text = s.italic(text);
   if (span.strike)
-    text = STRIKE(text);
+    text = s.strike(text);
   return span.link ? s.underline(text) : text;
 }
 function pageText(text, room, maxLines, paint) {
@@ -29467,6 +29465,8 @@ function styleOf(theme) {
     dim: (text) => `${ESC}2m${text}${ESC}22m`,
     inverse: theme.inverse.bind(theme),
     underline: theme.underline.bind(theme),
+    italic: (text) => `${ESC}3m${text}${ESC}23m`,
+    strike: (text) => `${ESC}9m${text}${ESC}29m`,
     tone: (name, text) => name === "sep" || name === "accent" || name === "code" ? theme.fg(THEME_COLOR[name], text) : name === "working" ? text : truecolor(tones[name], text),
     banner: (tone, part, text) => part === "line" ? truecolor(tints[tone].line, text) : truecolorFill(tints[tone].fill, text),
     tint: (tone, share, text, rest = null) => truecolor(fadedOver(tone === "key" ? tones.key : tone === "muted" ? MUTED_TEXT[mode] : tones[tone === "error" ? "errorMark" : "done"], rest === "dim" ? MUTED_TEXT[mode] : rest && rest !== "sep" && rest !== "accent" && rest !== "code" ? tones[rest] : THEME_TEXT[mode], share), text)
