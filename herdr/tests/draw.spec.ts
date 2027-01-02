@@ -42,7 +42,7 @@ test('a selected row has every button of the shared key plan once, in the places
         optionsShown: isAllShown ? [row.id] : [],
       })
       const drawn = rowsOf(tabBlocks(screen, ui)).find(b => b.id === row.id)!
-      expect(drawnLines(drawn)).toEqual(plannedLines(ui, view, row, true))
+      expect(drawnLines(drawn)).toEqual(plannedLines(ui, view, row))
     }
 })
 

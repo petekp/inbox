@@ -345,6 +345,50 @@ test('a click on a locked answer leaves the other buttons to the next click', as
   expect(newRows()).toBeUndefined()
 }, 60_000)
 
+const OLD = 'Leave it gone'
+const NEW = 'Show it on page 1'
+
+async function rewrittenOnItsPage() {
+  const panel = await openedOn(LEAD)
+  await write(panel, LEAD, ['n1'])
+  const list = new ListWindow(panel, 700)
+  await list.frames(SETTLED_FRAMES)
+  const rewritten = JSON.parse(withQuestions(LEAD, ['n1']))
+  const [question] = rewritten.session.ledger.items
+  const options = names('Show it on page ', 9)
+  rewritten.session.ledger.items = [{ ...question, ask: 'Where does it show?', options, rec: null }]
+  sessionFiles.set(pathOf(LEAD), JSON.stringify(rewritten))
+  await reread(panel)
+  await list.frames(2)
+  const drawn = (label: string) => allOf(found(panel.drawOnce(), 'row n1')).find(n => n.label === label)
+
+  return { panel, list, drawn }
+}
+
+test('a question the agent rewrites to a longer one takes no answer until its new answers show whole', async () => {
+  const { panel, list, drawn } = await rewrittenOnItsPage()
+  await list.frames(PRESS_GUARD_MS / 16)
+  list.press('a')
+  await list.frames(SETTLED_FRAMES)
+  expect(pressesSent()).toEqual([])
+  const answer = drawn(NEW)
+  if (!answer) throw new Error(`n1 draws no ${NEW}`)
+  panel.click(answer)
+  await panel.settle()
+  expect(answeredRows()).toEqual(['n1'])
+}, 60_000)
+
+test('a click on an answer that fades out as the agent rewrites its question neither answers nor folds it', async () => {
+  const { panel, list, drawn } = await rewrittenOnItsPage()
+  const old = drawn(OLD)
+  if (!old) throw new Error(`n1 draws no ${OLD}`)
+  panel.click(old)
+  await list.frames(2)
+  expect(pressesSent()).toEqual([])
+  const offersNew = expect.arrayContaining([expect.objectContaining({ label: NEW })])
+  expect(panel.panel.blocks).toContainEqual(expect.objectContaining({ id: 'n1', buttons: offersNew }))
+}, 60_000)
+
 const answeredFive = async (height = 400) => {
   const run = await onElevenQuestions(height)
   for (const id of NINE.slice(0, 5)) {

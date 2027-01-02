@@ -8,6 +8,7 @@ import { actionLabel } from '../../core/view/rows'
 import type { RowView } from '../../core/view/rows'
 import type { SessionView } from '../../core/view/session-view'
 import { sessionButtons } from '../src/blocks'
+import { reasonsId, reasonsOf } from '../src/control-lines'
 import type { RowBlock } from '../src/blocks'
 import type { LookUi } from '../src/draw'
 
@@ -30,14 +31,19 @@ function plannedKey(k: PlannedKey): Planned {
   return planned(actionLabel(k.action), role, role === 'answer' && k.action.emphasis === 'primary')
 }
 
+function explainKey(k: PlannedKey, areReasonsShown: boolean): Planned {
+  const key = plannedKey(k)
+  if ('action' in k && k.action.isOut) return key
+  if (!areReasonsShown) return { ...key, label: 'Explain' }
+
+  return key.label === 'Explain' ? { ...key, label: explainMore } : key
+}
+
 const linesText = (lines: readonly (readonly string[])[]): string[] =>
   lines.filter(l => l.length > 0).map(l => l.join(' | '))
 
 export function drawnLines(row: RowBlock): string[] {
-  const labelOf = (id: string) => {
-    const label = row.buttons.find(b => b.id === id)?.label ?? `no button ${id}`
-    return label === explainMore ? 'Explain' : label
-  }
+  const labelOf = (id: string) => row.buttons.find(b => b.id === id)?.label ?? `no button ${id}`
   const lines = row.body
     .filter(l => l.optionIds !== undefined)
     .map(l => [...(l.optionIds ?? []), ...(l.endId ? [l.endId] : [])])
@@ -47,12 +53,14 @@ export function drawnLines(row: RowBlock): string[] {
   return linesText([...lines, waiting].map(ids => ids.map(labelOf)))
 }
 
-export function plannedLines(ui: LookUi, view: SessionView, row: RowView, hasLater: boolean): string[] {
+export function plannedLines(ui: LookUi, view: SessionView, row: RowView): string[] {
   const points = pointsButton(ui, view, row)
   const plan = rowKeyPlan(row, true, { isSendHeld: false })
   const names = row.item?.options ?? []
+  const hasReasons = row.item !== null && reasonsOf(row.item, names).length > 0
   const keysOf = (k: PlannedKey) => {
     if (points && pressOf(k) === 'previews') return []
+    if (hasReasons && pressOf(k) === 'explain') return [explainKey(k, ui.optionsShown.includes(reasonsId(row.id)))]
     return points && pressOf(k) === 'type' ? [planned(pointsLabel(points)), plannedKey(k)] : [plannedKey(k)]
   }
   const controls = [
@@ -64,12 +72,14 @@ export function plannedLines(ui: LookUi, view: SessionView, row: RowView, hasLat
   const isPointsAlone = points !== null && names.length === 0
   const kind: ControlsKind = isPointsAlone || row.type === 'pr' || row.type === 'dialog' ? 'plain' : row.type
   const placed = rowControls(kind, controls)
+  const placedCount = [placed.links, placed.main, placed.lines, placed.quiet].flat().length
+  if (placedCount !== controls.length)
+    throw new Error(`${row.id} plans ${controls.length} buttons and places ${placedCount}`)
   const isOpen = !placed.isFolding || ui.optionsShown.includes(row.id)
   const labels = (of: readonly Planned[]) => of.map(c => c.label)
   const main = [...labels(placed.main), ...(placed.isFolding ? [isOpen ? less : more] : [])]
-  const end = hasLater ? [later] : []
-  const mainLine = main.length > 0 ? [...main, ...end] : []
-  const quietLine = [...labels(placed.quiet), ...(main.length > 0 ? [] : end)]
+  const mainLine = main.length > 0 ? [...main, later] : []
+  const quietLine = [...labels(placed.quiet), ...(main.length > 0 ? [] : [later])]
   const answerLines = labels(placed.lines).map(l => [l])
   const waiting = [...labels(placed.lines), ...labels(placed.quiet)]
 

@@ -2,7 +2,6 @@ import { listWaits } from '../core/view/action-plan'
 import { CUT_OPACITY } from '../core/view/row-motion'
 import { TURN_BACK_CUT_FRAMES, TURN_BACK_CUT_OPACITY } from '../core/view/turn-back-cut'
 import type { RowView } from '../core/view/rows'
-import { CONTROLS_COPY } from '../core/view/row-controls'
 import type { SessionView } from '../core/view/session-view'
 import { allOf } from '../herdr/tests/gpui-stand-in'
 import { SHOWN_OPACITY } from '../herdr/tests/frame-grid'
@@ -51,9 +50,8 @@ function restingFailures(d: HerdrDraw, input: string): Failure[] {
     const row = views.get(b.id)
     const isTyping = d.ui.typing === b.id
     if (row?.state.is !== 'open' || isTyping) continue
-    const hasLater = b.buttons.some(x => x.label === CONTROLS_COPY.later)
     const drawn = drawnLines(b)
-    const planned = plannedLines(d.ui, view, row, hasLater)
+    const planned = plannedLines(d.ui, view, row)
     if (drawn.join('\n') !== planned.join('\n'))
       out.push({
         ...at,

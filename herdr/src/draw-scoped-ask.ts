@@ -143,7 +143,7 @@ export function askRowBlock(
   const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0
   const options = scopedAskOptions(row)
   const planned = isOpen
-    ? plannedButtons(scopedWithGoThere(scopedAskButtons(row, hasGoThere, true, own, true), named), {
+    ? plannedButtons(scopedWithGoThere(scopedAskButtons(row, hasGoThere, own, true), named), {
         rowKey: row.key,
         blockId,
         rowId: row.ask.id,

@@ -106,7 +106,9 @@ function linesShownOf(s: FormSwap, now: number): number {
   return waited + (1 - waited) * easeOut(Math.min(1, Math.max(0, (now - s.inWait.from - s.inWait.ms) / ENTER_FADE_MS)))
 }
 
-const endsAt = (s: FormSwap): number => (s.inWait === null ? Infinity : s.inWait.from + s.inWait.ms + ENTER_FADE_MS)
+/** When the new form shows whole, or Infinity until its height is measured. */
+export const swapEndsAt = (s: FormSwap): number =>
+  s.inWait === null ? Infinity : s.inWait.from + s.inWait.ms + ENTER_FADE_MS
 
 /**
  * How long a row's new form waits for its measured height after the draw after its first one. gpui-kit reports a size
@@ -150,7 +152,7 @@ export function stepSwap(
   isInput = false,
 ): FormSwap | null {
   if (b.kind !== 'row' || was?.kind !== 'row') return null
-  const live = last !== null && now < endsAt(last) ? last : null
+  const live = last !== null && now < swapEndsAt(last) ? last : null
   const isSettled = isSettledRow(b)
   const isFormKept = isSettled === (live ? live.isSettled : isSettledRow(was))
   const isRewrite = isFormKept && live?.inAt !== null && isRewritten(was, b)
@@ -354,7 +356,7 @@ export const swapTimes = (s: FormSwap | null): number[] =>
         s.since + NEXT_FRAME_MS,
         s.showsAt,
         ...(s.inAt === null ? [] : [s.inAt + NEXT_FRAME_MS, s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS]),
-        ...(s.inWait === null ? [] : [s.inWait.from + s.inWait.titleMs, s.inWait.from + s.inWait.ms, endsAt(s)]),
+        ...(s.inWait === null ? [] : [s.inWait.from + s.inWait.titleMs, s.inWait.from + s.inWait.ms, swapEndsAt(s)]),
       ]
 
 /**

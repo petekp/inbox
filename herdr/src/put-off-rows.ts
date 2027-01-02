@@ -25,6 +25,9 @@ function askedOn(id: string, { summaries, terminals }: Listed): string | null {
   return null
 }
 
+const isOfSession = (id: string, sessionKey: string): boolean =>
+  id.startsWith(`scoped:${sessionKey}/`) || id.startsWith(`scoped-blocked ${sessionKey} `)
+
 /** The rows of a list that the person put off for later, by id, with what each asked then. */
 export class PutOffRows {
   private readonly asked = new Map<string, string | null>()
@@ -41,8 +44,8 @@ export class PutOffRows {
   /** Takes each row that now asks something else, or nothing, out of `collapsed`. One of a session with no read stays. */
   settle(collapsed: Set<string>, listed: Listed & { unread: readonly string[] }): void {
     this.listed = listed
-    if (this.asked.size === 0 || listed.unread.length > 0) return
     for (const [id, was] of this.asked) {
+      if (listed.unread.some(key => isOfSession(id, key))) continue
       const isSame = askedOn(id, listed) === was
       if (!isSame) collapsed.delete(id)
       if (!isSame || !collapsed.has(id)) this.asked.delete(id)

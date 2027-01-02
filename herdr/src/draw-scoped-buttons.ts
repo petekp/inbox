@@ -108,13 +108,6 @@ export function plannedButtons(
         hotkey,
       )
     }
-    if (step.is === 'all-options')
-      return {
-        ...button(`${rowKey} all-options`, step.label, step.emphasis, {
-          is: 'view',
-          change: { showOptions: [{ id: o.blockId, isShown: true }] },
-        }),
-      }
     if (step.is === 'go-to-ask')
       return button(`${rowKey} named`, GO_THERE, step.emphasis, { is: 'goToAsk', to: step.to }, hotkey)
     if (step.is === 'go-to-session') {
