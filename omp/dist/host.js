@@ -2370,6 +2370,8 @@ var HELP_COPY = {
 var helpVersionText = (version, isNextBuild) => `${HELP_COPY.version} ${versionLabel(version, isNextBuild)}`;
 var UNDO_KEY = "u";
 var NOT_NOW_KEY = "n";
+var SOMETHING_ELSE_KEY = "v";
+var LATER_KEY = "q";
 var COLLAPSE_KEY = "z";
 var FOLD_ALL_KEY = "w";
 var HERE_KEY = ".";
@@ -2432,6 +2434,8 @@ function helpKeys(look) {
         collapseKey,
         foldAllKey,
         undoKey,
+        { keys: SOMETHING_ELSE_KEY, does: "Show or hide the selected row's other answers and actions" },
+        { keys: LATER_KEY, does: "Put the selected row off for later, and open the next one" },
         { keys: NOT_NOW_KEY, does: "Put away another project's open question on an empty tab" },
         ...PR_TAB_HELP_KEYS,
         { keys: "?", does: "Open or close help" },
@@ -19718,6 +19722,10 @@ function nextToOpen(rows, index) {
   const opening = rows.flatMap((r, i) => opensByItself(r) ? [{ id: r.id, index: i }] : []);
   return opening.find((r) => r.index >= index) ?? opening.findLast((r) => r.index < index) ?? { id: null, index: -1 };
 }
+function nextInRun(rows, index) {
+  const next = rows.slice(index).find(opensByItself) ?? rows.find(opensByItself);
+  return next?.id ?? null;
+}
 
 // ../core/view/ui-controller-selection.ts
 function handedOffIds(ui, view) {
@@ -19725,8 +19733,9 @@ function handedOffIds(ui, view) {
   const isWaitingOnHost = (r) => replying.has(r.id) && !isReplyTaken(ui, view, r);
   return allRows(view).flatMap((r) => r.state.is === "handedOff" && !isWaitingOnHost(r) ? [r.id] : []);
 }
+var omitted = (byId, id) => Object.fromEntries(Object.entries(byId).filter(([key]) => key !== id));
 function savedCollapsedOf(ui, view) {
-  const collapsed = new Set(view.collapsed);
+  const collapsed = new Set([...view.collapsed, ...Object.keys(ui.putOff ?? {})]);
   for (const [id, c] of Object.entries(ui.collapses)) {
     if (c.isCollapsed)
       collapsed.add(id);
@@ -19907,6 +19916,8 @@ function collapseRow(ui, view, id, isCollapsed, now) {
     return withCommands({ ...ui, handOffOpened: opened, typing: isCollapsed && ui.typing === id ? null : ui.typing });
   }
   let next = { ...ui, collapses: { ...ui.collapses, [id]: { isCollapsed, at: now } } };
+  if (!isCollapsed && ui.putOff !== undefined)
+    next = { ...next, putOff: omitted(ui.putOff, id) };
   if (isCollapsed && next.repliedOn?.id === id)
     next = { ...next, repliedOn: null };
   if (isHandedOff && isRowTab(tab))
@@ -20906,6 +20917,34 @@ function readPoints2(ui, view, now) {
   return next;
 }
 
+// ../core/view/put-off.ts
+var isFoldUnsaved = ({ type }) => type === "dialog" || type === "pr";
+var wordsOf = ({ title, noteLine }) => JSON.stringify([title, noteLine]);
+function withPutOffSettled(ui, view) {
+  const { putOff } = ui;
+  if (putOff === undefined)
+    return ui;
+  const words = new Map(allRows(view).map((r) => [r.id, wordsOf(r)]));
+  const isKept = (id) => putOff[id] === undefined || words.get(id) === putOff[id];
+  if (Object.keys(putOff).every(isKept))
+    return ui;
+  const keptOf = (byId) => Object.fromEntries(Object.entries(byId).filter(([id]) => isKept(id)));
+  return { ...ui, putOff: keptOf(putOff), collapses: keptOf(ui.collapses) };
+}
+function putOffRow(ui, view, id, by, now) {
+  const { tab } = ui;
+  if (!isRowTab(tab))
+    return withCommands(ui);
+  const folded = collapseRow(ui, view, id, true, now);
+  const row = allRows(view).find((r) => r.id === id);
+  const noted = row && isFoldUnsaved(row) ? { ...folded.ui, putOff: { ...ui.putOff, [id]: wordsOf(row) } } : folded.ui;
+  const waits = tabWaits(noted, view, tab);
+  const nextId = nextInRun(waits, waits.findIndex((r) => r.id === id) + 1);
+  const opened = selectRow(noted, view, tab, nextId, by, now);
+  const reveal = nextId === null ? [] : [{ kind: "reveal", tab, id: nextId, closedId: id }];
+  return withCommands(opened, ...folded.commands, ...reveal);
+}
+
 // ../core/view/ui-controller-step.ts
 function stepStartOnPr(view, id, by, ids) {
   const prs = openPrViews(view.prs.drawn);
@@ -20967,6 +21006,7 @@ var PERSON_EVENTS = new Set([
   "collapse",
   "status-fold",
   "show-options",
+  "put-off",
   "fold-all",
   "open-field",
   "edit-draft",
@@ -20985,7 +21025,10 @@ var PERSON_EVENTS = new Set([
   "list-input"
 ]);
 var STARTS_OVER = new Set(["opened", "reset", "demo"]);
-var turned = (list, x) => list.includes(x) ? list.filter((y) => y !== x) : [...list, x];
+function optionsTurned(shown, id, isShown) {
+  const others = shown.filter((x) => x !== id);
+  return isShown ?? others.length === shown.length ? [...others, id] : others;
+}
 function resetUi(ui, now) {
   const fresh = freshUi(ui.config, ui.tab);
   return {
@@ -20998,7 +21041,8 @@ function resetUi(ui, now) {
     drafts: ui.drafts,
     discarded: ui.discarded,
     statusUnfolded: withDecidedReset(ui.statusUnfolded),
-    optionsShown: ui.optionsShown
+    optionsShown: ui.optionsShown,
+    ...ui.putOff && { putOff: ui.putOff }
   };
 }
 function withoutDemo(ui) {
@@ -21026,7 +21070,7 @@ function restoredUi(ui) {
   };
 }
 function read(ui, view, host, now) {
-  const recorded = recordTabs(withEmptiedLineShut(ui, view), view, host, now);
+  const recorded = recordTabs(withEmptiedLineShut(withPutOffSettled(ui, view), view), view, host, now);
   const settled = expired(releasedDrafts(expirePresses(recorded.ui, view, now), view, now), view, now);
   const start = { ...settled, undoSeen: seenSettled(settled, view, now) };
   return chain(withCommands(start), (next) => readCursors(next, view, recorded.added, now), (next) => readTabs(next, view, recorded.added, now), (next) => selectRestored(next, view, now), (next) => withCommands(readPoints2(next, view, now)));
@@ -21104,7 +21148,9 @@ function handle(ui, view, e, now) {
     case "status-fold":
       return foldStatus(ui, view, e.id, e.isOpen, now);
     case "show-options":
-      return withCommands({ ...ui, optionsShown: turned(ui.optionsShown, e.id) });
+      return withCommands({ ...ui, optionsShown: optionsTurned(ui.optionsShown, e.id, e.isShown ?? null) });
+    case "put-off":
+      return putOffRow(ui, view, e.id, e.by, now);
     case "fold-all":
       return foldAll2(ui, view, e.isOpening, now);
     case "open-field":
