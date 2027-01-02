@@ -1,7 +1,7 @@
 import { homedir } from 'node:os'
 
 import { rememberRecent } from '../../core/runtime/recent'
-import { isTurnHeard } from './core'
+import { isTurnHeard, lastHookAt } from './core'
 import type { HooksTrust } from '../../core/view/hooks-trust'
 import { sessionStore } from './state'
 import type { ServerDeps } from './server'
@@ -11,10 +11,6 @@ import type { SessionState } from './state'
 const HOOKS_UNCLEAR_CACHE_MS = 30_000
 /** How long an answer that Codex does not run the hooks stands, so its notice leaves soon after the person trusts them. */
 const HOOKS_STOPPED_CACHE_MS = 5_000
-
-/** When the chat last heard one of the inbox's hooks, or -Infinity when it heard none. */
-const lastHookAt = (s: SessionState): number =>
-  Math.max(...[s.heard.startAt, s.heard.promptAt, s.heard.stopAt].map(at => at ?? -Infinity))
 
 export function makeHooksTrustNow(
   deps: ServerDeps,

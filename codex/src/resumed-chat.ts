@@ -5,6 +5,7 @@ import { herdrTarget } from '../../core/remote/herdr'
 import { herdrTerminal, mayReport, readClaim } from '../../node-host/herdr-terminal'
 import { isPidRunning, processStartedAt } from '../../node-host/pid'
 import { commandOf, isResume, resumedChatOf } from './codex-command'
+import { lastHookAt } from './core'
 import { heldChats } from './held-chat'
 import { chatReopened, lastTurnEnd } from './lost-turn'
 import { rolloutMeta } from './rollout-rows'
@@ -35,13 +36,11 @@ async function resumedChat(run: Run, codexPid: number): Promise<string | null> {
   return held?.length === 1 ? (held[0] ?? null) : null
 }
 
-/** Whether a turn of `saved` started or ended in process `codexPid`, so the chat is already open in it. */
-async function hasRunIn(saved: SessionState, codexPid: number): Promise<boolean> {
-  const { turnStartedAt, lastTurnEnd } = saved.presence
-  const lastTurnAt = Math.max(turnStartedAt ?? 0, lastTurnEnd?.at ?? 0)
+/** Whether a hook of `saved` ran in process `codexPid`, so the chat is already open in it. */
+async function hasHookRunIn(saved: SessionState, codexPid: number): Promise<boolean> {
   const startedAt = await processStartedAt(codexPid)
 
-  return startedAt !== null && lastTurnAt >= startedAt
+  return startedAt !== null && lastHookAt(saved) >= startedAt
 }
 
 /**
@@ -60,7 +59,7 @@ export async function publishResumedChat({ env, run, dir, codexPid, now, onWrite
   if (claim?.pid === codexPid || isHeldByAnother) return
   const saved = await readState(dir, id)
   const isClaimedWithNoPid = claim?.sessionId === id && !claim.isEnded && claim.pid === null
-  if (isClaimedWithNoPid && (await hasRunIn(saved, codexPid))) return
+  if (isClaimedWithNoPid && (await hasHookRunIn(saved, codexPid))) return
   if ((await rolloutMeta(saved.transcriptPath)).isNonInteractive) return
   const lastTurn = await lastTurnEnd(saved, saved.transcriptPath)
   await herdrTerminal(env, 'codex', run, dir, codexPid, log)?.start(id)

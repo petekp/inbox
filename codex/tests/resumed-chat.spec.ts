@@ -9,11 +9,12 @@ import type { TestContext } from 'node:test'
 import { childStarted } from '../../core/domain/children'
 import type { Run } from '../../core/domain/gh'
 import { statusChanged } from '../../core/runtime/session-status'
-import { turnStarted } from '../../core/runtime/session-turns'
+import { turnEnded, turnStarted } from '../../core/runtime/session-turns'
 import { herdrTerminal, readClaim } from '../../node-host/herdr-terminal'
 import { run as nodeRun } from '../../node-host/run'
 import { herdrOnWrite } from '../src/host'
 import { ancestorCodex } from '../src/cli'
+import { noteHook } from '../src/core'
 import { isExecResume, isInExecResume, resumedChatOf } from '../src/codex-command'
 import { publishResumedChat } from '../src/resumed-chat'
 import { readState, updateState } from '../src/state'
@@ -123,12 +124,9 @@ test('a chat its command names is published when the files of its Codex cannot b
   assert.equal(chat.isPublished(), true)
 })
 
-test('a chat whose hook could not tell the pid is left alone once it had a turn in this Codex, and published when its last turn was in an earlier one', async t => {
-  const isRunning = (s: SessionState, at: number) => turnStarted(s, at)
-  const hasEnded = (s: SessionState, at: number) => ({
-    ...s,
-    presence: { ...s.presence, lastTurnEnd: { turn: 1, at, how: 'finished' as const } },
-  })
+test('a chat whose hook could not tell the pid is left alone once a hook ran in this Codex, and published when its last one ran in an earlier one', async t => {
+  const isRunning = (s: SessionState, at: number) => noteHook(turnStarted(s, at), 'prompt', at, 't1')
+  const hasEnded = (s: SessionState, at: number) => noteHook(turnEnded(isRunning(s, at), at), 'stop', at)
   for (const withTurn of [isRunning, hasEnded])
     for (const isEarlier of [false, true]) {
       const chat = await endedChat(t)
