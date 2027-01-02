@@ -66,7 +66,8 @@ const NO_BUTTONS = { above: 0, buttons: [] }
  * whether they hold the warning's box. Each line is one of the panel's `parts`. `endGap` is the space under a line of
  * buttons that ends the row. The line above a run the row added or dropped at its end keeps that space under it, and the
  * run's first line sits that much closer, so the row's height ends where the run's box leaves it. Buttons that fade out
- * of a row that stays open, as `isStillOpen` says of `from`, take no press and keep it from the row. A last line of buttons with a status under it goes in the box of `controlsKey`.
+ * of a row that stays open, as `isStillOpen` says of `from`, take no press and keep it from the row. A last line of
+ * buttons with a status under it goes in the box of `controlsKey`.
  */
 function bodyEls(
   from: RowBlock,
@@ -173,7 +174,7 @@ export function panelEl(
   const parts = new PanelParts(r.id, p)
   const under = underOf(r, from, m, p)
   const endGap = under ? undefined : LINE_LEADING_PT
-  const linesAbove = from.body.length - (from.field ? 0 : 1)
+  const linesAbove = withDropped(from, from.body).length - (from.field ? 0 : 1)
   const controlsKey = `row controls ${r.id} ${linesAbove}`
   const buttonsKey = under && !from.field ? controlsKey : null
   const buttonsEndGap = from.field ? undefined : endGap

@@ -37,7 +37,7 @@ export type DroppedLines = {
 export const droppedBox = (d: DroppedLines, id: string): { box: string; lines: string } =>
   d.wasOpening ? { box: addedId(id), lines: addedLinesId(id) } : { box: droppedId(id), lines: droppedLinesId(id) }
 
-/** An open row's body as a draw leaves it for the next one to compare with. `endsRow` says nothing was drawn under it. */
+/** An open row's body as a draw leaves it for the next one to compare with. `endsRow` says the row has no status or text field under it. */
 export type DrawnBody = Pick<RowBlock, 'body' | 'buttons'> & { hasField: boolean; endsRow: boolean }
 
 /** How long a status that comes above a row's buttons takes to come: its box opening, then the line fading in. */
