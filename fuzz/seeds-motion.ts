@@ -76,6 +76,7 @@ const closesWhileEntering = (waitMs: number) =>
 const UNFOLDED = {
   kind: 'question' as const,
   ask: 'R',
+  rec: 'Yes',
   options: [
     '> quote zero​width​spaces',
     'Yes',
@@ -261,7 +262,7 @@ export const MOTION_SEEDS: {
         { is: 'wait', ms: 303 },
         { is: 'close', n: 7, answer: 'Done' },
         { is: 'wait', ms: 960 },
-        { is: 'key', key: 'g' },
+        { is: 'key', key: 'm' },
         { is: 'click', on: 'button', n: 7, label: 'Reply' },
       ]),
       width: 24,
@@ -292,7 +293,7 @@ export const MOTION_SEEDS: {
         { is: 'wait', ms: 303 },
         { is: 'close', n: 7, answer: 'Done' },
         { is: 'wait', ms: 960 },
-        { is: 'key', key: 'g' },
+        { is: 'key', key: 'm' },
         { is: 'click', on: 'button', n: 7, label: 'Reply' },
       ]),
       takeAfterMs: 600,
@@ -472,7 +473,7 @@ export const MOTION_SEEDS: {
       ...herdr(emptySession(), [
         { is: 'record', args: UNFOLDED },
         { is: 'wait', ms: 600 },
-        { is: 'click', on: 'button', n: 6, label: 'All 7 options' },
+        { is: 'click', on: 'button', n: 6, label: 'Something else' },
         { is: 'wait', ms: 16 },
         { is: 'click', on: 'button', n: 0, label: 'Yes' },
       ]),
@@ -488,11 +489,11 @@ export const MOTION_SEEDS: {
     case: {
       ...herdr(emptySession(), [
         { is: 'record', args: UNFOLDED },
-        { is: 'click', on: 'button', n: 6, label: 'Explain' },
+        { is: 'click', on: 'button', n: 6, label: 'Something else' },
         { is: 'wait', ms: 35 },
+        { is: 'key', key: 'e' },
         { is: 'key', key: 'u' },
         { is: 'key', key: 'enter' },
-        { is: 'click', on: 'button', n: 6, label: 'All 7 options' },
         { is: 'wait', ms: 300 },
         { is: 'click', on: 'button', n: 6 },
       ]),
@@ -512,7 +513,7 @@ export const MOTION_SEEDS: {
     isOpen: false,
     case: {
       ...herdr(only(['d13', 'd14', 'd16']), [
-        { is: 'click', on: 'button', n: 0, label: 'No (recommended)' },
+        { is: 'click', on: 'button', n: 0, label: 'No' },
         { is: 'key', key: 'e' },
         { is: 'wait', ms: 16 },
         { is: 'click', on: 'row', n: 2, label: 'd16' },

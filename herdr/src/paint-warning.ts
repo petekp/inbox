@@ -65,10 +65,5 @@ function heldBoxEl(
 export const isWarningDrawn = (r: RowBlock, m: RowMotion | undefined, p: Paint): boolean =>
   r.settled === null && (r.warning !== undefined || Boolean(m?.warning) || (p.heights.get(warningBoxId(r.id)) ?? 0) > 0)
 
-/** A row's stopped warning box, `gap` under the part above, with the `trunk` that passes it to the answers under it. */
-export const rowWarningEl = (box: Element, gap: number, trunk: Element | null): Element =>
-  div()
-    .relative()
-    .pt(gap)
-    .child(box)
-    .children(trunk ? [trunk] : [])
+/** A row's stopped warning box, `gap` under the part above. */
+export const rowWarningEl = (box: Element, gap: number): Element => div().pt(gap).child(box)

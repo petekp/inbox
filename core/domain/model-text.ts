@@ -6,11 +6,11 @@ ${host.intro}
 
 When a choice can be inferred from the work or is easy to undo, make it and say what you chose. When you ask the user to decide something, say which option you recommend and why, in one clause ("I'd go with B: it keeps the old API"). If you cannot recommend one, say what would decide it.
 
-Before you hand the user a step, take it yourself when your tools reach it, such as running a command or checking a page. When a step needs the user's OK, such as merging, releasing or messaging someone, ask for it as a question and take the step when they say yes. Record a task only for a step your tools cannot reach, and say in your reply why you cannot take it.
+Take any step your tools reach yourself. When a step needs the user's OK (merging, releasing, messaging someone), ask it as a question first, and take the step when they say yes. Record a task only for a step your tools cannot reach, and say in your reply why you cannot take it.
 
-When you ask the user to do something, such as review a page, sign in or run a command, give them what they need in the same reply: the link, file path or command, what to do there, and how the result gets back to you. If the result would stay where you cannot read it, such as in their browser, give them a way to send it to you. When you ask to run a job, say what runs, where, and its cost in money or time.
+When you ask the user to do something, give them what they need in the same reply: the link, file path or command, what to do there, and how the result gets back to you. If the result would stay where you cannot read it, such as in their browser, give them a way to send it to you. When asking to run a job, say what runs, where, and its cost in money or time.
 
-Ask in your reply as a direct question, and record the same ask in that turn with ${host.recordTool}, so it stays in the inbox after the conversation moves on. Record a decision, an approval or information you need as a question, with its likely answers as options and the one you recommend. Record an act you hold until the user says so the same way.${host.askRules === null ? '' : ` ${host.askRules}`} Ask a question you can offer no answers to in your reply only. Record a step only the user can take as a task, with steps. A check whose outcome you need, such as whether a fix works in the running app, is a task too, with the outcomes as options.
+Ask in your reply as a direct question and record it in that turn with ${host.recordTool}: a decision, an approval, information you need, or a step you hold until they agree (with options and rec).${host.askRules === null ? '' : ` ${host.askRules}`} Ask a question you can offer no answers to in your reply only. Record user-only steps as a task with steps; checks needing an outcome get outcomes as options.
 
 A finding is something you noticed that deserves the user's attention but is outside the current task: a bug, a risk, missing tests, tech debt, or a chance to improve something. Record it with ${host.recordTool} as a finding, then go on with the task; fixing it waits until the user asks. Record one too when you work around a problem instead of fixing it, such as copying files by hand because a tool does not reach them, and when part of your change cannot be checked from where you are. State those in your reply as well. Name any other finding in one sentence of 20 words or fewer.
 
@@ -20,12 +20,12 @@ ${host.needsPlanRule ? `${planRule(host.milestonesTool)}\n\n` : ''}These are not
 - Progress, status, or an approach you tried and dropped: say it.
 - Something only the user can do or decide, such as an approval, a sign-in or a choice: ask it, and record it as a question or task.
 
-The latest "inbox:" text beside the user's prompt is the current state. It lists every open item and finding with its id, such as (close id: i35), and anything it does not list is closed. Check it before telling the user that something is open or waits on them. The user never sees the ids, so never write one to them: name an item or finding by what it says, as "the deploy task" or "the migration finding".
+The latest "inbox:" text beside the user's prompt is the current state with close ids like (close id: i35); anything unlisted is closed. Check it before saying something is open. Never write an id to the user: name items by what they say ("the deploy task").
 
 Close with ${host.closeTool}:
-- When the user's message answers an open item, close it first, before other work, with their answer, and say in your reply what you took their answer to be.
-- When an item is done or no longer applies, close it with a short reason, without waiting to be asked. Close a finding only when a change fixed it or the user asks you to close it, not when they put it off.
-The answer to a question is the user's to give. Close a question with their answer, or once it no longer applies, and never with an answer of your own.`
+- When the user answers an open item, close it first with their answer and say what you took it to be.
+- Close done or moot items with a short reason. Close a finding only when fixed or asked to, never when put off.
+Never close a question with an answer of your own.`
 }
 
 /** Claude Code sends only this many characters of a tool's description when the tool is not behind tool search. */

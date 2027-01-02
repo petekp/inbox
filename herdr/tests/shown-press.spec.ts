@@ -12,7 +12,7 @@ import type { Session } from '../../types'
 import { NEXT_FRAME_MS } from '../src/block-glide'
 import type { Block, RowBlock } from '../src/blocks'
 import { GIVE_UP_MS } from '../src/out'
-import { LEAD, fileOf, goTo, pathOf, reread, terminalOf, toAll, writtenPresses } from './agents'
+import { LEAD, fileOf, goTo, pathOf, reread, showOthers, terminalOf, toAll, writtenPresses } from './agents'
 import { NOW } from './fixtures'
 import { framesOf } from './frames'
 import type { Step } from './frames'
@@ -48,11 +48,15 @@ const nodeOf = (panel: Panel, id: string): Painted =>
     allOf(panel.paint()).find(n => n.id === id),
     id,
   )
-const buttonOf = (panel: Panel, rowId: string, label: string) =>
-  found(
-    allOf(nodeOf(panel, `row ${rowId}`)).find(n => n.label === label),
+const buttonOf = (panel: Panel, rowId: string, label: string) => {
+  const row = () => nodeOf(panel, `row ${rowId}`)
+  showOthers(panel, row, label)
+
+  return found(
+    allOf(row()).find(n => n.label === label),
     `${label} on ${rowId}`,
   )
+}
 const rowOf = (blocks: Block[], id: string): RowBlock =>
   found(
     blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === id),
@@ -147,6 +151,7 @@ test('an answer no host takes by GIVE_UP_MS is taken back, and its row reopens w
 test('two answers close together stay closed while their host applies one, then the other', async () => {
   const { panel, atPress, session, file } = await answered()
   panel.click(nodeOf(panel, 'row d13'))
+  drawnAtNextFrame(panel)
   later(PRESS_GUARD_MS + 1)
   panel.click(buttonOf(panel, 'd13', 'Dismiss'))
   panel.paint()
@@ -388,7 +393,7 @@ for (const what of ['Explain', 'Reply'] as const)
           draw()
         }
 
-        expect([...new Set(told)]).toEqual(what === 'Explain' ? ['Sending…', 'Explaining…'] : ['↳ Sending: Ship it'])
+        expect([...new Set(told)]).toEqual(what === 'Explain' ? ['Sending…', 'Explaining…'] : ['Sending: Ship it'])
       })
 
 test('a page with a draft never shows a press as unpressed on the way back from All, when its host answered it meanwhile', async () => {

@@ -64,7 +64,9 @@ export type UiEvent =
   | { type: 'title-press'; id: string; by: InputKind }
   | { type: 'collapse'; id: string; isCollapsed: boolean }
   | { type: 'status-fold'; id: string; isOpen: boolean | null }
-  | { type: 'show-options'; id: string }
+  /** `isShown` is null to turn the fold the other way. */
+  | { type: 'show-options'; id: string; isShown?: boolean | null }
+  | { type: 'put-off'; id: string; by: InputKind }
   | { type: 'fold-all'; isOpening: boolean | null }
   | { type: 'open-field'; id: string; seed?: string }
   | { type: 'edit-draft'; id: string; text: string }

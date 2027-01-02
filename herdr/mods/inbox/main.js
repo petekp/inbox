@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-02T05:28:00.598Z. 1521001 characters follow.
+// Built at 2027-01-02T06:18:37.685Z. 1535366 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -630,6 +630,8 @@ var HELP_COPY = {
 var helpVersionText = (version, isNextBuild) => `${HELP_COPY.version} ${versionLabel(version, isNextBuild)}`;
 var UNDO_KEY = "u";
 var NOT_NOW_KEY = "n";
+var SOMETHING_ELSE_KEY = "v";
+var LATER_KEY = "q";
 var COLLAPSE_KEY = "z";
 var FOLD_ALL_KEY = "w";
 var HERE_KEY = ".";
@@ -692,6 +694,8 @@ function helpKeys(look) {
         collapseKey,
         foldAllKey,
         undoKey,
+        { keys: SOMETHING_ELSE_KEY, does: "Show or hide the selected row's other answers and actions" },
+        { keys: LATER_KEY, does: "Put the selected row off for later, and open the next one" },
         { keys: NOT_NOW_KEY, does: "Put away another project's open question on an empty tab" },
         ...PR_TAB_HELP_KEYS,
         { keys: "?", does: "Open or close help" },
@@ -753,13 +757,6 @@ function actionsOutdent(step, s) {
 }
 var OPEN_MIN_TEXT_PT = 38 * SPACE_UNIT;
 var OPEN_TRUNK_X_PT = 1.5 * SPACE_UNIT;
-var OPEN_TRUNK_TOP_PT = 3;
-var OPEN_ARM_GAP_PT = SPACE_UNIT;
-function openRowColumns(textRoom) {
-  const sizes = { ...STATUS_INDENT_PT, minText: OPEN_MIN_TEXT_PT, deepest: 1 };
-  const step = indentStep(textRoom + 2 * EDGE_PT + MARK_PT, sizes, BUTTON_BORDER_PT + BUTTON_PAD_X_PT);
-  return { step, trunk: Math.round(step * OPEN_TRUNK_X_PT / MARK_PT), armEnd: step - OPEN_ARM_GAP_PT };
-}
 var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
 var ROW_PAD_PT = ITEM_GAP_PT / 2;
 var LINE_LEADING_PT = 5;
@@ -6852,18 +6849,7 @@ function shownComments(row, drawn, { optionsShown, collapsed }, draw) {
 // ../core/view/row-parts.ts
 var SUPPORTING_PARTS = ["command", "holdsUp", "context", "detail", "note", "reason"];
 var isSupportingPart = (part) => SUPPORTING_PARTS.includes(part);
-var TITLE_LEVEL_PARTS = [
-  "title",
-  "titleStatus",
-  "command",
-  "holdsUp",
-  "context",
-  "detail",
-  "file",
-  "prText"
-];
 var connectorOf = (type, optionCount) => optionCount === 0 ? null : type === "task" ? "results" : "answers";
-var isSteppedIn = (part, connector) => connector !== null && !TITLE_LEVEL_PARTS.includes(part);
 var GROUP_STEPS = { inside: INSIDE_GAP_PT, list: LIST_GAP_PT };
 var BETWEEN_STEPS = { child: CHILD_GAP_PT, control: CONTROL_GAP_PT, item: ITEM_GAP_PT };
 var STEP_PT = { ...GROUP_STEPS, ...BETWEEN_STEPS };
@@ -6883,7 +6869,8 @@ var GAP_ABOVE = {
   answer: (above) => TITLE_PARTS.includes(above) ? gap("control") : above === "answer" || above === "note" ? gap("item") : gap("child"),
   note: () => gap("list"),
   answers: (above) => above === "answers" ? WRAPPED_LINE : TITLE_PARTS.includes(above) ? gap("control") : gap("child"),
-  reason: () => gap("list"),
+  answerLine: (above) => gap(above === "answerLine" ? "list" : "control"),
+  reason: (above) => gap(above === "buttons" || above === "answerLine" ? "control" : "list"),
   status: () => UNDER_TEXT,
   buttons: (above) => above === "buttons" ? WRAPPED_LINE : above === "status" ? gap("list") : UNDER_TEXT,
   field: (above) => above === "status" ? gap("list") : UNDER_TEXT,
@@ -7163,34 +7150,6 @@ function answerRowOf(described) {
     recLine ??= optionReasonLine(detail);
   }
   return { recLine };
-}
-function answersFitLine(widths, gap, room) {
-  return widths.reduce((sum, w) => sum + w, 0) + gap * Math.max(0, widths.length - 1) <= room;
-}
-function actionLines(keys, more, { width, gap, separator }) {
-  const lines = [];
-  let used = 0;
-  const place = (at, size, before) => {
-    const line = lines.at(-1);
-    if (line && used + before + size <= width) {
-      line.push(at);
-      used += before + size;
-    } else {
-      lines.push([at]);
-      used = size;
-    }
-  };
-  keys.forEach((size, i) => place(i, size, gap));
-  const followUpsWidth = more.reduce((sum, size) => sum + size, gap * Math.max(0, more.length - 1));
-  const isFollowUpLineNew = keys.length > 0 && more.length > 0 && used + gap + separator + followUpsWidth > width;
-  more.forEach((size, i) => {
-    if (i === 0 && isFollowUpLineNew) {
-      lines.push([keys.length]);
-      used = size;
-    } else
-      place(keys.length + i, size, i === 0 ? gap + separator : gap);
-  });
-  return { lines, isFollowUpLineNew };
 }
 
 // ../core/view/point-lines.ts
@@ -10766,7 +10725,7 @@ var openPrButton = (ref, hotkey) => ({
   hotkey,
   icon: "open"
 });
-function scopedAskButtons(row, canGoToSession, isAllShown = true, own = null, hasPointsPage = false, retry = null) {
+function scopedAskButtons(row, canGoToSession, own = null, hasPointsPage = false, retry = null) {
   const { ask } = row;
   if (ask.kind === "pr")
     return prAskButtons(row);
@@ -10776,21 +10735,19 @@ function scopedAskButtons(row, canGoToSession, isAllShown = true, own = null, ha
     return [...resume, ...goToSession];
   }
   const options = scopedAskOptions(row);
-  const shown = shownOptions(options, isAllShown);
   const isTask = ask.kind === "task";
   const canAnswerPoints = hasPointsPage && own?.item?.points !== undefined;
-  const ownSteps = stepButtons(own, isTask ? 0 : shown.length);
+  const ownSteps = stepButtons(own, isTask ? 0 : options.length);
   const steps = canAnswerPoints ? ownSteps.filter((b) => !isPreviews(b)) : ownSteps;
   const lettersBeforeAnswers = isTask ? steps.length : 0;
-  const answers = shown.map((option, i) => {
+  const answers = options.map((option, i) => {
     const isRecommended = option === ask.rec;
     return {
       is: "press",
       press: { action: "answer", id: ask.id, option },
       label: actionLabel({ label: option, isPrimary: isRecommended }),
       emphasis: isRecommended ? "primary" : "normal",
-      hotkey: CHOICE_KEYS[lettersBeforeAnswers + i] ?? null,
-      ...isRecommended ? { unmarkedLabel: option } : {}
+      hotkey: CHOICE_KEYS[lettersBeforeAnswers + i] ?? null
     };
   });
   if (ask.kind === "dialog" || ask.kind === "permission")
@@ -10806,10 +10763,9 @@ function scopedAskButtons(row, canGoToSession, isAllShown = true, own = null, ha
     });
   const hasDirectAnswer = answers.length > 0;
   const answerPoints = canAnswerPoints ? [{ is: "answer-points", ...ANSWER_POINTS, emphasis: hasDirectAnswer ? "normal" : "primary" }] : [];
-  const allOptions = shown.length < options.length ? [{ is: "all-options", label: ROW_COPY.allOptions(options.length), emphasis: "quiet", hotkey: null }] : [];
-  const isResults = scopedConnector(row, isAllShown) === "results";
-  const results = isResults ? [...steps, ...answers, ...allOptions].map((b) => ({ ...b, isResult: true })) : [];
-  const plain = isTask ? [...steps, ...answers] : [...allOptions, ...steps];
+  const isResults = scopedConnector(row) === "results";
+  const results = isResults ? [...steps, ...answers].map((b) => ({ ...b, isResult: true })) : [];
+  const plain = isTask ? [...steps, ...answers] : steps;
   return [
     ...isTask ? results : answers,
     ...retryButtons(retry),
@@ -10826,18 +10782,10 @@ function scopedAskButtons(row, canGoToSession, isAllShown = true, own = null, ha
     dismissButton(ask.id)
   ];
 }
-function scopedConnector(row, isAllShown) {
+function scopedConnector(row) {
   const { kind } = row.ask;
-  return kind === "question" || kind === "task" ? connectorOf(kind, shownOptions(scopedAskOptions(row), isAllShown).length) : null;
+  return kind === "question" || kind === "task" ? connectorOf(kind, scopedAskOptions(row).length) : null;
 }
-function scopedAnswerTree(row, isAllShown) {
-  const options = shownOptions(scopedAskOptions(row), isAllShown);
-  if (scopedConnector(row, isAllShown) !== "answers")
-    return null;
-  const described = options.map((option) => answerDescriptionOf(row.ask, option));
-  return { notes: described.map(optionNote), answerRow: answerRowOf(described) };
-}
-var shownOptions = (options, isAllShown) => options.filter((_, n) => isAllShown || !isOptionFolded(n, options.length));
 function scopedAskOptions(row) {
   const { options, rec } = row.ask;
   return rec && options.includes(rec) ? [rec, ...options.filter((o) => o !== rec)] : [...options];
@@ -12381,8 +12329,9 @@ function handedOffIds(ui, view) {
   const isWaitingOnHost = (r) => replying.has(r.id) && !isReplyTaken(ui, view, r);
   return allRows(view).flatMap((r) => r.state.is === "handedOff" && !isWaitingOnHost(r) ? [r.id] : []);
 }
+var omitted = (byId, id) => Object.fromEntries(Object.entries(byId).filter(([key]) => key !== id));
 function savedCollapsedOf(ui, view) {
-  const collapsed = new Set(view.collapsed);
+  const collapsed = new Set([...view.collapsed, ...Object.keys(ui.putOff ?? {})]);
   for (const [id, c] of Object.entries(ui.collapses)) {
     if (c.isCollapsed)
       collapsed.add(id);
@@ -12569,6 +12518,8 @@ function collapseRow(ui, view, id, isCollapsed, now) {
     return withCommands({ ...ui, handOffOpened: opened, typing: isCollapsed && ui.typing === id ? null : ui.typing });
   }
   let next = { ...ui, collapses: { ...ui.collapses, [id]: { isCollapsed, at: now } } };
+  if (!isCollapsed && ui.putOff !== undefined)
+    next = { ...next, putOff: omitted(ui.putOff, id) };
   if (isCollapsed && next.repliedOn?.id === id)
     next = { ...next, repliedOn: null };
   if (isHandedOff && isRowTab(tab))
@@ -13574,6 +13525,34 @@ function readPoints(ui, view, now) {
   return next;
 }
 
+// ../core/view/put-off.ts
+var isFoldUnsaved = ({ type }) => type === "dialog" || type === "pr";
+var wordsOf = ({ title, noteLine }) => JSON.stringify([title, noteLine]);
+function withPutOffSettled(ui, view) {
+  const { putOff } = ui;
+  if (putOff === undefined)
+    return ui;
+  const words = new Map(allRows(view).map((r) => [r.id, wordsOf(r)]));
+  const isKept = (id) => putOff[id] === undefined || words.get(id) === putOff[id];
+  if (Object.keys(putOff).every(isKept))
+    return ui;
+  const keptOf = (byId) => Object.fromEntries(Object.entries(byId).filter(([id]) => isKept(id)));
+  return { ...ui, putOff: keptOf(putOff), collapses: keptOf(ui.collapses) };
+}
+function putOffRow(ui, view, id, by, now) {
+  const { tab } = ui;
+  if (!isRowTab(tab))
+    return withCommands(ui);
+  const folded = collapseRow(ui, view, id, true, now);
+  const row = allRows(view).find((r) => r.id === id);
+  const noted = row && isFoldUnsaved(row) ? { ...folded.ui, putOff: { ...ui.putOff, [id]: wordsOf(row) } } : folded.ui;
+  const waits = tabWaits(noted, view, tab);
+  const nextId = nextInRun(waits, waits.findIndex((r) => r.id === id) + 1);
+  const opened = selectRow(noted, view, tab, nextId, by, now);
+  const reveal = nextId === null ? [] : [{ kind: "reveal", tab, id: nextId, closedId: id }];
+  return withCommands(opened, ...folded.commands, ...reveal);
+}
+
 // ../core/view/ui-controller-step.ts
 function stepStartOnPr(view, id, by, ids) {
   const prs = openPrViews(view.prs.drawn);
@@ -13635,6 +13614,7 @@ var PERSON_EVENTS = new Set([
   "collapse",
   "status-fold",
   "show-options",
+  "put-off",
   "fold-all",
   "open-field",
   "edit-draft",
@@ -13653,7 +13633,10 @@ var PERSON_EVENTS = new Set([
   "list-input"
 ]);
 var STARTS_OVER = new Set(["opened", "reset", "demo"]);
-var turned = (list, x) => list.includes(x) ? list.filter((y) => y !== x) : [...list, x];
+function optionsTurned(shown, id, isShown) {
+  const others = shown.filter((x) => x !== id);
+  return isShown ?? others.length === shown.length ? [...others, id] : others;
+}
 function resetUi(ui, now) {
   const fresh = freshUi(ui.config, ui.tab);
   return {
@@ -13666,7 +13649,8 @@ function resetUi(ui, now) {
     drafts: ui.drafts,
     discarded: ui.discarded,
     statusUnfolded: withDecidedReset(ui.statusUnfolded),
-    optionsShown: ui.optionsShown
+    optionsShown: ui.optionsShown,
+    ...ui.putOff && { putOff: ui.putOff }
   };
 }
 function withoutDemo(ui) {
@@ -13680,7 +13664,7 @@ function demoShown(ui, isShown, now) {
   return { ...resetUi(real, now), drafts: {}, discarded: {}, beforeDemo: { drafts, discarded, sentReplies } };
 }
 function read(ui, view, host, now) {
-  const recorded = recordTabs(withEmptiedLineShut(ui, view), view, host, now);
+  const recorded = recordTabs(withEmptiedLineShut(withPutOffSettled(ui, view), view), view, host, now);
   const settled = expired(releasedDrafts(expirePresses(recorded.ui, view, now), view, now), view, now);
   const start = { ...settled, undoSeen: seenSettled(settled, view, now) };
   return chain(withCommands(start), (next) => readCursors(next, view, recorded.added, now), (next) => readTabs(next, view, recorded.added, now), (next) => selectRestored(next, view, now), (next) => withCommands(readPoints(next, view, now)));
@@ -13758,7 +13742,9 @@ function handle(ui, view, e, now) {
     case "status-fold":
       return foldStatus(ui, view, e.id, e.isOpen, now);
     case "show-options":
-      return withCommands({ ...ui, optionsShown: turned(ui.optionsShown, e.id) });
+      return withCommands({ ...ui, optionsShown: optionsTurned(ui.optionsShown, e.id, e.isShown ?? null) });
+    case "put-off":
+      return putOffRow(ui, view, e.id, e.by, now);
     case "fold-all":
       return foldAll2(ui, view, e.isOpening, now);
     case "open-field":
@@ -13834,6 +13820,7 @@ var isSelectableRow = (b) => b.kind === "row" && b.isSelectable;
 var isPressableWork = (b) => b.kind === "work" && (b.opens !== null || b.toggle !== null);
 var isKeyStop = (b) => isPressableWork(b) || isSelectableRow(b);
 var selectedIn = (blocks) => blocks.find((b) => ("isSelected" in b) && b.isSelected)?.id ?? null;
+var isAnswerLine = (b) => b?.kind === "row" && b.settled?.asked !== undefined;
 var isSettledRow = (b) => b?.kind === "row" && b.settled !== null;
 function emptyBlock(tab, empty, parts = null, isOverList = false) {
   return {
@@ -14591,7 +14578,9 @@ var lookUiOf = (ui, view) => ({
 });
 function changeEvents(c, by) {
   if ("showOptions" in c)
-    return [{ type: "show-options", id: c.showOptions }];
+    return c.showOptions.map((o) => ({ type: "show-options", ...o }));
+  if ("putOff" in c)
+    return [{ type: "put-off", id: c.putOff, by }];
   if ("toggleFold" in c)
     return [{ type: "status-fold", id: c.toggleFold, isOpen: null }];
   return [{ type: "show-row", ...c.showRow, by }];
@@ -14841,142 +14830,6 @@ function unshownPressFeedback(kind, effects, at) {
   if (effects.some((e) => e.kind !== "send"))
     return { is: "local", result: pendingResult([...effects], at) };
   return sendingFeedback(at);
-}
-
-// ../core/domain/named-session.ts
-var NAME = "\x00";
-var ROOM = "(?:tab|session)";
-var MARKED = `(?:the )?${NAME}(?:(?:['’]s?)? ${ROOM}(?:['’]s)?|['’]s?)`;
-var IN_ITS_TAB = `(?:in|on) (?:its|the|that) ${ROOM}`;
-var HOW_MANY = "(?:one|two|three|four|five|six|seven|eight|nine|ten|several|some|\\d+)";
-var COUNTED2 = `(?:(?:the|its|an?|all|both)(?: the)? )?(?:${HOW_MANY} )?(?:(?:open|waiting|new) )?(?:questions?|tasks?|asks?|requests?|decisions?)`;
-var ASKS = `${COUNTED2}(?: and ${COUNTED2})?`;
-var ON_YOU = "(?: (?:on|for) you)";
-var NEEDS_YOU = "(?:still )?needs? (?:you|an answer|your (?:answer|reply|decision|attention))";
-var WAIT = `(?:(?:still )?waits?${ON_YOU}?|(?:(?:is|are) )?(?:still )?waiting${ON_YOU}?|(?:is|are) (?:still )?open|${NEEDS_YOU})`;
-var HAS = "(?:\\s*[:,–—]| has| have)?";
-var TOPIC = "(?:\\s*[:,–—]\\s*(.+)| (?:about|on|regarding) (.+)|[.!?])?";
-var WORDINGS = [
-  `(?:answer|reply to|respond to) (?:${ASKS} (?:from|in|on|at|of) )?${MARKED}(?: ${ASKS})?${TOPIC}`,
-  `(?:go to|open|switch to) ${MARKED} (?:and|to) (?:answer|reply)(?: it| ${ASKS})?${TOPIC}`,
-  `(?:the )?${NAME}${HAS} ${ASKS} ${WAIT} ${IN_ITS_TAB}${TOPIC}`,
-  `${MARKED}${HAS} ${ASKS} ${WAIT}${TOPIC}`,
-  `${MARKED} (?:(?:still )?waits?${ON_YOU}|is (?:still )?waiting${ON_YOU}|${NEEDS_YOU})${TOPIC}`,
-  `${ASKS} ${WAIT} (?:in|at|on) ${MARKED}${TOPIC}`,
-  `(.+?)[.?!:;,–—]\\s*(?:answer|reply|respond|decide)(?: it| this| that| them)? (?:in|on|at) ${MARKED}[.!]?`
-].map((wording) => new RegExp(`^(?:please )?${wording}$`, "iu"));
-var ONLY_ASKS = new RegExp(`^${ASKS}(?: ${WAIT})?[.!]?$`, "iu");
-var NAMES_SEVERAL = /[,;&+]|\b(?:and|plus|also|then)\b|[.?!]\s+\S/i;
-var SEVERAL_ASKS = /\b(?:questions|tasks|asks|requests|decisions)\b|\b(?:question|task|ask|request|decision) and\b/i;
-var WITH_ANY_NAME = WORDINGS.map(({ source, flags }) => new RegExp(source.replaceAll(NAME, ".{1,120}?"), flags));
-var LEAD = /^(?:needs you|waiting on you|waits on you)\s*:\s*/i;
-var escaped = (text) => text.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
-var oneLine5 = (text) => text.normalize("NFKC").replace(/[`*"“”]/g, "").replace(/[\s\0]+/g, " ").trim();
-var withoutLead = (ask) => oneLine5(ask).replace(LEAD, "");
-var spotsOf = (text, name) => [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${escaped(name)}(?![\\p{L}\\p{N}])`, "giu"))].map((m) => m.index);
-function namingOf(text, name) {
-  for (const start of spotsOf(text, name)) {
-    const end = start + name.length;
-    const withSpot = `${text.slice(0, start)}${NAME}${text.slice(end)}`;
-    for (const wording of WORDINGS) {
-      const match = wording.exec(withSpot);
-      if (!match)
-        continue;
-      const said = match.slice(1).find((group) => group !== undefined) ?? "";
-      const isCount = ONLY_ASKS.test(said);
-      return { start, end, topic: isCount ? "" : said, around: isCount ? withSpot : withSpot.replace(said, () => "") };
-    }
-  }
-  return null;
-}
-var spoken = (text) => ` ${words2(text).join(" ")} `;
-function fitsTopic(topic, { kind, title }) {
-  const isOtherKind = topic.endsWith("?") && kind === "task" && !title.endsWith("?");
-  if (isOtherKind)
-    return false;
-  if (words2(topic).length > 1 && spoken(title).includes(spoken(topic)))
-    return true;
-  if (NAMES_SEVERAL.test(topic))
-    return false;
-  const theirs = new Set(words2(title).map(meaningOf));
-  const telling = [...keyWords(topic)].filter((word) => !GENERIC.has(word));
-  const shared = telling.filter((word) => theirs.has(meaningOf(word))).length;
-  const hasOtherNumber = telling.some((word) => /\p{N}/u.test(word) && !theirs.has(meaningOf(word)));
-  return shared > telling.length / 2 && !hasOtherNumber;
-}
-function fittingAsks({ topic, around }, asks) {
-  if (SEVERAL_ASKS.test(around))
-    return [];
-  const otherKind = /\btask\b/i.test(around) ? "question" : /\bquestion\b/i.test(around) ? "task" : null;
-  return asks.flatMap((ask) => {
-    const isAsked = (ask.kind === "question" || ask.kind === "task") && ask.kind !== otherKind;
-    return isAsked && (topic === "" || fitsTopic(topic, ask)) ? [ask.id] : [];
-  });
-}
-function destinationOf(ask, sessions) {
-  const text = withoutLead(ask);
-  const known = sessions.map((session) => ({
-    session,
-    names: session.names.flatMap((name) => name && oneLine5(name) ? [oneLine5(name)] : [])
-  }));
-  const [found, ...rest] = known.flatMap(({ session, names }) => {
-    const [naming] = names.flatMap((name) => namingOf(text, name) ?? []);
-    return naming ? [{ session, naming }] : [];
-  });
-  if (found === undefined || rest.length > 0)
-    return null;
-  const { session, naming } = found;
-  const isOutside = (start, name) => start < naming.start || start + name.length > naming.end;
-  const namesAnother = known.some((other) => other.session !== session && other.names.some((name) => spotsOf(text, name).some((s) => isOutside(s, name))));
-  return namesAnother ? null : { key: session.key, askIds: fittingAsks(naming, session.asks) };
-}
-function namedSession(ask, sessions) {
-  const to = destinationOf(ask, sessions);
-  if (to === null)
-    return null;
-  const [only = null, ...others] = to.askIds;
-  return { key: to.key, askId: others.length === 0 ? only : null };
-}
-
-// ../core/view/go-there.ts
-function namedIn(tree) {
-  let sessions = null;
-  const nameable = () => [...tree.byKey.values()].flatMap(({ summary: { sessionKey, state, name, head, asks } }) => state === "ended" ? [] : [{ key: sessionKey, names: [name, head?.title], asks }]);
-  return (ownKey, item) => {
-    if (item.helps.length > 0 || item.prAsk)
-      return null;
-    sessions ??= nameable();
-    const named = namedSession(item.ask, sessions);
-    const isElsewhere = named !== null && named.key !== ownKey;
-    const isReachable = named !== null && tree.byKey.get(named.key)?.summary.state !== "unreachable";
-    return isElsewhere && isReachable ? named : null;
-  };
-}
-var steppedBack = (key) => key.slot === "action" && key.action.emphasis === "primary" ? { ...key, action: { ...key.action, emphasis: "normal" } } : key;
-function withGoThere(plan, named) {
-  if (named === null || plan.sessionKey !== null)
-    return plan;
-  const answers = [...plan.options.map((o) => o.action), ...plan.results.flatMap((k) => ("action" in k) ? [k.action] : [])];
-  const emphasis = answers.some((a) => a.emphasis === "primary") ? "normal" : "primary";
-  return {
-    ...plan,
-    sessionKey: { label: ROW_COPY.goToSession, emphasis, to: named },
-    keys: plan.keys.map(steppedBack)
-  };
-}
-var isAnswer2 = (b) => b.is === "all-options" || b.is === "press" && b.icon !== "retry" && (b.isResult === true || b.press.action === "answer");
-function scopedWithGoThere(buttons, named) {
-  if (named === null)
-    return buttons;
-  const answers = buttons.filter(isAnswer2);
-  const others = buttons.filter((b) => !isAnswer2(b) && b.is !== "go-to-session");
-  const emphasis = answers.some((b) => b.emphasis === "primary") ? "normal" : "primary";
-  const goThere = { is: "go-to-ask", label: ROW_COPY.goToSession, emphasis, hotkey: null, to: named };
-  return [
-    ...answers,
-    goThere,
-    ...others.map((b) => b.emphasis === "primary" ? { ...b, emphasis: "normal" } : b)
-  ];
 }
 
 // ../core/view/hooks-trust.ts
@@ -15264,6 +15117,191 @@ function emptyTab(view, look) {
 // ../core/view/shown-groups.ts
 var shownGroups = (groups, drawnIn) => groups.filter((g) => drawnIn(g) > 0);
 
+// ../core/view/row-controls.ts
+var STEPS_SHOWN = 3;
+var CONTROLS_COPY = { more: "Something else", less: "Show less", later: "Later", explainMore: "Explain more" };
+function roleOfPress(action) {
+  if (action === "answer")
+    return "answer";
+  if (action === "step")
+    return "step";
+  if (action === "previews")
+    return "open";
+  if (action === "type")
+    return "reply";
+  return action === "done" || action === "address" ? "act" : "rest";
+}
+function rowControls(kind, controls) {
+  const of = (...roles) => controls.filter((c) => roles.includes(c.role));
+  const plain = { links: [], main: [...controls], lines: [], quiet: [], isFolding: false };
+  if (kind === "plain")
+    return plain;
+  if (kind === "finding")
+    return folding({ links: [], main: of("unblock", "act"), lines: [], quiet: of("reply", "rest") });
+  if (kind === "task") {
+    const steps = of("step", "open");
+    const results = of("answer");
+    const isShownResult = (_, n) => !isOptionFolded(n, results.length);
+    return folding({
+      links: [],
+      main: [...of("unblock"), ...steps.slice(0, STEPS_SHOWN), ...results.filter(isShownResult), ...of("act")],
+      lines: [...steps.slice(STEPS_SHOWN), ...results.filter((r, n) => !isShownResult(r, n))],
+      quiet: of("reply", "rest")
+    });
+  }
+  const links = of("open", "step");
+  const answers = of("answer");
+  const acts = of("unblock", "act");
+  const recommended = answers.filter((a) => a.isRecommended);
+  if (recommended.length > 0)
+    return folding({
+      links,
+      main: [...recommended, ...acts],
+      lines: answers.filter((a) => !a.isRecommended),
+      quiet: of("reply", "rest")
+    });
+  if (answers.length > 0)
+    return { links, main: acts, lines: answers, quiet: of("reply", "rest"), isFolding: false };
+  return folding({ links, main: [...acts, ...of("reply")], lines: [], quiet: of("rest") });
+}
+var folding = (c) => ({
+  ...c,
+  isFolding: c.lines.length + c.quiet.length > 0
+});
+
+// ../core/view/answer-names.ts
+var NUMBERED3 = /^(\d+)([.):]?)\s+(\S.*)$/su;
+var startsAName = (name) => {
+  const [first = ""] = name;
+  return /\p{L}/u.test(first) && first === first.toLocaleUpperCase();
+};
+function answerNames(options) {
+  const parts = options.map((o) => NUMBERED3.exec(o));
+  const names = parts.flatMap((p) => p && (p[2] !== "" || startsAName(p[3] ?? "")) ? [p[3] ?? ""] : []);
+  const numbers = new Set(parts.map((p) => Number(p?.[1])));
+  const areCounted = options.length > 1 && options.every((_, n) => numbers.has(n + 1));
+  const areDistinct = new Set(names.map((n) => n.toLocaleLowerCase())).size === options.length;
+  return areCounted && areDistinct ? names : [...options];
+}
+var ASKING2 = /^(?:which|what|when|where|should|would|could|shall|want|this|that|with)$/u;
+var wordsOf2 = (text) => text.toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+function saysQuestion(answer, question) {
+  const said = new Set(wordsOf2(answer));
+  const asked = wordsOf2(question).filter((w) => (w.length > 3 || /\p{N}/u.test(w)) && !ASKING2.test(w));
+  return asked.length > 0 && asked.every((w) => said.has(w));
+}
+function answerName(options, option) {
+  const at = options.indexOf(option);
+  return at < 0 ? option : answerNames(options)[at] ?? option;
+}
+
+// src/control-lines.ts
+function reasonsOf(notes, options) {
+  return options.flatMap((option) => {
+    const text = optionNote(answerDescriptionOf(notes, option));
+    return text === null ? [] : [{ name: answerName(options, option), text }];
+  });
+}
+var reasonsId = (id) => `${id} reasons`;
+var laterId = (id) => `${id} later`;
+var moreId = (id) => `${id} more`;
+var idsOf = (buttons) => buttons.map((b) => b.id);
+var lineOf = (buttons, end = null) => buttons.length === 0 && end === null ? [] : [{ part: "buttons", text: "", tone: null, optionIds: idsOf(buttons), ...end ? { endId: end.id } : {} }];
+var isExplain = ({ does }) => does.is === "press" && does.press.action === "explain";
+function withReasons(b, id, areShown) {
+  if (!isExplain(b) || b.isOut)
+    return b;
+  if (areShown)
+    return b.label === "Explain" ? { ...b, label: CONTROLS_COPY.explainMore } : b;
+  const showOptions = [id, reasonsId(id)].map((part) => ({ id: part, isShown: true }));
+  return { ...b, label: "Explain", does: { is: "view", change: { showOptions } } };
+}
+function moreButton(id, isShown) {
+  const showOptions = isShown ? [id, reasonsId(id)].map((part) => ({ id: part, isShown: false })) : [{ id, isShown: true }];
+  const label = isShown ? CONTROLS_COPY.less : CONTROLS_COPY.more;
+  return button(moreId(id), label, "quiet", { is: "view", change: { showOptions } }, SOMETHING_ELSE_KEY);
+}
+function controlLines(buttons, o) {
+  const { id, isTyping, isShown } = o;
+  const areReasonsShown = o.reasons.length > 0 && isShown(reasonsId(id));
+  const controls = buttons.map((b) => ({
+    button: o.reasons.length > 0 ? withReasons(b, id, areReasonsShown) : b,
+    role: b.role ?? "unblock",
+    isRecommended: b.role === "answer" && b.emphasis === "primary"
+  }));
+  const placed = rowControls(o.kind, controls);
+  const links = placed.links.map((c) => ({ ...c.button, emphasis: "quiet" }));
+  const isOnlyReply = o.kind === "question" && !buttons.some((b) => b.role === "answer");
+  const main = placed.main.map(({ button: b, role }) => isOnlyReply && role === "reply" ? { ...b, emphasis: "primary", isFollowUp: false } : b);
+  const lines = placed.lines.map((c) => c.button);
+  const quiet = placed.quiet.map((c) => c.button);
+  const isFieldOnMain = isTyping && (o.kind === "plain" || placed.main.some((c) => c.role === "reply"));
+  const isOpen = !placed.isFolding || isShown(id);
+  const more = placed.isFolding && !isFieldOnMain ? [moreButton(id, isOpen)] : [];
+  const later = o.canPutOff ? button(laterId(id), CONTROLS_COPY.later, "quiet", { is: "view", change: { putOff: id } }, LATER_KEY) : null;
+  const mainLine = isFieldOnMain ? [] : [...main, ...more];
+  const quietLine = isOpen && !isTyping ? quiet : [];
+  const isLaterOnMain = mainLine.length > 0;
+  const end = mainLine.length + quietLine.length > 0 ? later : null;
+  const shownLines = isOpen ? lines : [];
+  const folded = [
+    ...isOpen ? [] : lines.map((b) => ({ ...b, hotkey: null })),
+    ...isOpen || isTyping ? [] : quiet
+  ].map((b) => ({ ...b, isFolded: true }));
+  return {
+    body: [
+      ...lineOf(links),
+      ...lineOf(mainLine, isLaterOnMain ? end : null),
+      ...shownLines.map((b) => ({ part: "answerLine", text: "", tone: null, optionIds: [b.id] })),
+      ...lineOf(quietLine, isLaterOnMain ? null : end),
+      ...isOpen && areReasonsShown ? o.reasons.map(({ name, text }) => ({ part: "reason", lead: name, text, tone: "muted" })) : []
+    ],
+    buttons: [...mainLine, ...links, ...shownLines, ...quietLine, ...end ? [end] : [], ...folded]
+  };
+}
+function withLineEnd(r, end) {
+  const later = laterId(r.id);
+  const others = r.buttons.filter((b) => b.id !== later);
+  const lines = r.body.map(({ endId, ...line }) => endId === later || !endId ? line : { ...line, endId });
+  if (end === null)
+    return { ...r, body: lines, buttons: others };
+  const was = r.body.findIndex((l) => l.endId === later);
+  const at = was < 0 ? lines.findLastIndex((l) => l.part === "buttons") : was;
+  const body = at < 0 ? [...lines, ...lineOf([], end)] : lines.map((l, n) => n === at ? { ...l, endId: end.id } : l);
+  return { ...r, body, buttons: [...others, end] };
+}
+
+// ../core/view/scoped-from.ts
+var FROM_NOWHERE = { name: null, agent: null, machine: null };
+function askLines({ ask, stoppedName }, isNamedElsewhere = false) {
+  if (stoppedName !== null && !isNamedElsewhere)
+    return { title: stoppedName, under: ask.title, isNamedByTitle: true };
+  return { title: ask.title, under: ask.pr ? ask.context : null, isNamedByTitle: false };
+}
+var isNamedIn2 = (line, name) => line.split(DOT).some((part) => part === name || part.endsWith(`/${name}`));
+function rowFrom(row, {
+  group,
+  localHost,
+  isNamedByTitle = false
+} = {}) {
+  const isNamedByGroup = group !== undefined && (group.direct === true || group.sessionKey === row.sessionKey);
+  return {
+    name: isNamedByGroup || isNamedByTitle ? null : row.shortName,
+    agent: row.shownAgent,
+    machine: shownMachine(row.host, localHost)
+  };
+}
+function fromParts(lead, from) {
+  const name = lead !== null && from.name !== null && isNamedIn2(lead, from.name) ? null : from.name;
+  const after = (text, ...before) => text === null ? "" : before.some(Boolean) ? `${DOT}${text}` : text;
+  return {
+    lead: lead ?? "",
+    name: after(name, lead),
+    agent: after(from.agent, lead, name),
+    machine: after(from.machine, lead, name, from.agent)
+  };
+}
+
 // ../core/view/mcp-tab.ts
 var MAX_MCP_REPLY_CHARS = 8000;
 var ROW_PLAIN_ACTIONS = new Set([
@@ -15462,50 +15500,6 @@ function pointsButton(ui, view, row) {
     count: hasAnswer ? answeredText(points, answers) : null,
     hotkey: ANSWER_POINTS.hotkey,
     event: { type: "open-points", id: row.id }
-  };
-}
-
-// src/answer-lines.ts
-var answerLines = (answers) => answers.flatMap(({ buttonId, note }) => [
-  { part: "answer", optionIds: [buttonId], text: "", tone: "muted" },
-  ...note ? [{ part: "note", text: note, tone: "muted", isOptionNote: true }] : []
-]);
-var resultsLine = (buttons) => ({
-  part: "answers",
-  optionIds: buttons.filter((b) => b.isOption).map((b) => b.id),
-  text: "",
-  tone: "muted"
-});
-var sideBySideOf = (answers, answerRow) => answerRow ? { sideBySide: { optionIds: answers.map((a) => a.buttonId), recLine: answerRow.recLine } } : {};
-
-// ../core/view/scoped-from.ts
-var FROM_NOWHERE = { name: null, agent: null, machine: null };
-function askLines({ ask, stoppedName }, isNamedElsewhere = false) {
-  if (stoppedName !== null && !isNamedElsewhere)
-    return { title: stoppedName, under: ask.title, isNamedByTitle: true };
-  return { title: ask.title, under: ask.pr ? ask.context : null, isNamedByTitle: false };
-}
-var isNamedIn2 = (line, name) => line.split(DOT).some((part) => part === name || part.endsWith(`/${name}`));
-function rowFrom(row, {
-  group,
-  localHost,
-  isNamedByTitle = false
-} = {}) {
-  const isNamedByGroup = group !== undefined && (group.direct === true || group.sessionKey === row.sessionKey);
-  return {
-    name: isNamedByGroup || isNamedByTitle ? null : row.shortName,
-    agent: row.shownAgent,
-    machine: shownMachine(row.host, localHost)
-  };
-}
-function fromParts(lead, from) {
-  const name = lead !== null && from.name !== null && isNamedIn2(lead, from.name) ? null : from.name;
-  const after = (text, ...before) => text === null ? "" : before.some(Boolean) ? `${DOT}${text}` : text;
-  return {
-    lead: lead ?? "",
-    name: after(name, lead),
-    agent: after(from.agent, lead, name),
-    machine: after(from.machine, lead, name, from.agent)
   };
 }
 
@@ -15761,7 +15755,8 @@ function plannedButtons(planned, o) {
     const hotkey = step.hotkey ?? undefined;
     if (step.is === "reply")
       return {
-        ...button(`${rowKey} reply`, step.label, step.emphasis, { is: "type", rowId: o.blockId, text: "", hint: replyHintTo(o.sessionName) }, hotkey)
+        ...button(`${rowKey} reply`, step.label, step.emphasis, { is: "type", rowId: o.blockId, text: "", hint: replyHintTo(o.sessionName) }, hotkey),
+        role: "reply"
       };
     if (step.is === "answer-points") {
       const event = { type: "open-points", id: o.rowId };
@@ -15769,14 +15764,6 @@ function plannedButtons(planned, o) {
       const points = view && o.own ? pointsButton({ drafts: entry?.pointDrafts ?? {} }, view, o.own) : null;
       return button(`${rowKey} points`, points ? pointsLabel(points) : step.label, step.emphasis, { is: "points", event, session: o.sessionKey }, hotkey);
     }
-    if (step.is === "all-options")
-      return {
-        ...button(`${rowKey} all-options`, step.label, step.emphasis, {
-          is: "view",
-          change: { showOptions: o.blockId }
-        }),
-        ...step.isResult ? { isOption: true } : {}
-      };
     if (step.is === "go-to-ask")
       return button(`${rowKey} named`, GO_THERE, step.emphasis, { is: "goToAsk", to: step.to }, hotkey);
     if (step.is === "go-to-session") {
@@ -15790,10 +15777,10 @@ function plannedButtons(planned, o) {
       });
       return button(id, GO_THERE, step.emphasis, { is: "focusTerminal" }, hotkey);
     }
-    const { press, label, emphasis, kind = pressKindOf(press) } = step;
+    const { press, emphasis, kind = pressKindOf(press) } = step;
+    const label = press.action === "answer" ? answerName(o.options ?? [], press.option) : step.label;
     const id = idOf(press);
     const opens = kind === "local" ? hereEffectsOf(press, o) : [];
-    const isTreeAnswer = press.action === "answer" && o.connector === "answers";
     actions.set(id, {
       id,
       sessionKey: o.sessionKey,
@@ -15806,9 +15793,8 @@ function plannedButtons(planned, o) {
     return {
       ...button(id, label, emphasis, { is: "press", press, effects: opens, kind }, hotkey),
       isOut: step.pending || isRunningHere(o.local, outAction(press)) || isPressOut2(press.action === "resume" ? "session" : o.rowId, press, entry),
-      ...step.isResult || isTreeAnswer ? { isOption: true } : {},
-      ...step.icon === "open" ? { isOpening: true } : {},
-      ...step.unmarkedLabel !== undefined ? { unmarkedLabel: step.unmarkedLabel } : {}
+      role: step.icon === "retry" ? "unblock" : roleOfPress(press.action),
+      ...step.icon === "open" ? { isOpening: true } : {}
     };
   });
 }
@@ -15839,6 +15825,7 @@ function blockedAgentBlock(agent, holderKey, under, o, openLead) {
       preconditions: [],
       focusTerminal: terminal
     });
+  const controls = controlLines(isOpen && terminal ? [button(buttonId, GO_THERE, "normal", { is: "focusTerminal" })] : [], { id, kind: "plain", isTyping: false, isShown: () => false, reasons: [], canPutOff: isOpen });
   const isStartedElsewhere = startedBy !== null && startedBy.sessionKey !== holderKey;
   const from = isStartedElsewhere ? startedBy.from : FROM_NOWHERE;
   return {
@@ -15859,9 +15846,10 @@ function blockedAgentBlock(agent, holderKey, under, o, openLead) {
     ...isCollapsed ? { isCollapsed: true } : {},
     body: [
       ...isOpen && under === null ? fromLines(from, openLead) : [],
-      ...isOpen && agent.summary ? [{ part: "context", text: agent.summary, tone: "muted" }] : []
+      ...isOpen && agent.summary ? [{ part: "context", text: agent.summary, tone: "muted" }] : [],
+      ...controls.body
     ],
-    buttons: isOpen && terminal ? [button(buttonId, GO_THERE, "normal", { is: "focusTerminal" })] : [],
+    buttons: controls.buttons,
     field: null
   };
 }
@@ -15870,6 +15858,142 @@ function blockedAgentBlock(agent, holderKey, under, o, openLead) {
 var FIELD_ORDER = ["leave", "submit"];
 var FIELD_EMPHASIS = { leave: "normal", submit: "primary" };
 var inFieldOrder = (buttons) => FIELD_ORDER.map((role) => buttons[role]);
+
+// ../core/domain/named-session.ts
+var NAME = "\x00";
+var ROOM = "(?:tab|session)";
+var MARKED = `(?:the )?${NAME}(?:(?:['’]s?)? ${ROOM}(?:['’]s)?|['’]s?)`;
+var IN_ITS_TAB = `(?:in|on) (?:its|the|that) ${ROOM}`;
+var HOW_MANY = "(?:one|two|three|four|five|six|seven|eight|nine|ten|several|some|\\d+)";
+var COUNTED2 = `(?:(?:the|its|an?|all|both)(?: the)? )?(?:${HOW_MANY} )?(?:(?:open|waiting|new) )?(?:questions?|tasks?|asks?|requests?|decisions?)`;
+var ASKS = `${COUNTED2}(?: and ${COUNTED2})?`;
+var ON_YOU = "(?: (?:on|for) you)";
+var NEEDS_YOU = "(?:still )?needs? (?:you|an answer|your (?:answer|reply|decision|attention))";
+var WAIT = `(?:(?:still )?waits?${ON_YOU}?|(?:(?:is|are) )?(?:still )?waiting${ON_YOU}?|(?:is|are) (?:still )?open|${NEEDS_YOU})`;
+var HAS = "(?:\\s*[:,–—]| has| have)?";
+var TOPIC = "(?:\\s*[:,–—]\\s*(.+)| (?:about|on|regarding) (.+)|[.!?])?";
+var WORDINGS = [
+  `(?:answer|reply to|respond to) (?:${ASKS} (?:from|in|on|at|of) )?${MARKED}(?: ${ASKS})?${TOPIC}`,
+  `(?:go to|open|switch to) ${MARKED} (?:and|to) (?:answer|reply)(?: it| ${ASKS})?${TOPIC}`,
+  `(?:the )?${NAME}${HAS} ${ASKS} ${WAIT} ${IN_ITS_TAB}${TOPIC}`,
+  `${MARKED}${HAS} ${ASKS} ${WAIT}${TOPIC}`,
+  `${MARKED} (?:(?:still )?waits?${ON_YOU}|is (?:still )?waiting${ON_YOU}|${NEEDS_YOU})${TOPIC}`,
+  `${ASKS} ${WAIT} (?:in|at|on) ${MARKED}${TOPIC}`,
+  `(.+?)[.?!:;,–—]\\s*(?:answer|reply|respond|decide)(?: it| this| that| them)? (?:in|on|at) ${MARKED}[.!]?`
+].map((wording) => new RegExp(`^(?:please )?${wording}$`, "iu"));
+var ONLY_ASKS = new RegExp(`^${ASKS}(?: ${WAIT})?[.!]?$`, "iu");
+var NAMES_SEVERAL = /[,;&+]|\b(?:and|plus|also|then)\b|[.?!]\s+\S/i;
+var SEVERAL_ASKS = /\b(?:questions|tasks|asks|requests|decisions)\b|\b(?:question|task|ask|request|decision) and\b/i;
+var WITH_ANY_NAME = WORDINGS.map(({ source, flags }) => new RegExp(source.replaceAll(NAME, ".{1,120}?"), flags));
+var LEAD = /^(?:needs you|waiting on you|waits on you)\s*:\s*/i;
+var escaped = (text) => text.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+var oneLine5 = (text) => text.normalize("NFKC").replace(/[`*"“”]/g, "").replace(/[\s\0]+/g, " ").trim();
+var withoutLead = (ask) => oneLine5(ask).replace(LEAD, "");
+var spotsOf = (text, name) => [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${escaped(name)}(?![\\p{L}\\p{N}])`, "giu"))].map((m) => m.index);
+function namingOf(text, name) {
+  for (const start of spotsOf(text, name)) {
+    const end = start + name.length;
+    const withSpot = `${text.slice(0, start)}${NAME}${text.slice(end)}`;
+    for (const wording of WORDINGS) {
+      const match = wording.exec(withSpot);
+      if (!match)
+        continue;
+      const said = match.slice(1).find((group) => group !== undefined) ?? "";
+      const isCount = ONLY_ASKS.test(said);
+      return { start, end, topic: isCount ? "" : said, around: isCount ? withSpot : withSpot.replace(said, () => "") };
+    }
+  }
+  return null;
+}
+var spoken = (text) => ` ${words2(text).join(" ")} `;
+function fitsTopic(topic, { kind, title }) {
+  const isOtherKind = topic.endsWith("?") && kind === "task" && !title.endsWith("?");
+  if (isOtherKind)
+    return false;
+  if (words2(topic).length > 1 && spoken(title).includes(spoken(topic)))
+    return true;
+  if (NAMES_SEVERAL.test(topic))
+    return false;
+  const theirs = new Set(words2(title).map(meaningOf));
+  const telling = [...keyWords(topic)].filter((word) => !GENERIC.has(word));
+  const shared = telling.filter((word) => theirs.has(meaningOf(word))).length;
+  const hasOtherNumber = telling.some((word) => /\p{N}/u.test(word) && !theirs.has(meaningOf(word)));
+  return shared > telling.length / 2 && !hasOtherNumber;
+}
+function fittingAsks({ topic, around }, asks) {
+  if (SEVERAL_ASKS.test(around))
+    return [];
+  const otherKind = /\btask\b/i.test(around) ? "question" : /\bquestion\b/i.test(around) ? "task" : null;
+  return asks.flatMap((ask) => {
+    const isAsked = (ask.kind === "question" || ask.kind === "task") && ask.kind !== otherKind;
+    return isAsked && (topic === "" || fitsTopic(topic, ask)) ? [ask.id] : [];
+  });
+}
+function destinationOf(ask, sessions) {
+  const text = withoutLead(ask);
+  const known = sessions.map((session) => ({
+    session,
+    names: session.names.flatMap((name) => name && oneLine5(name) ? [oneLine5(name)] : [])
+  }));
+  const [found, ...rest] = known.flatMap(({ session, names }) => {
+    const [naming] = names.flatMap((name) => namingOf(text, name) ?? []);
+    return naming ? [{ session, naming }] : [];
+  });
+  if (found === undefined || rest.length > 0)
+    return null;
+  const { session, naming } = found;
+  const isOutside = (start, name) => start < naming.start || start + name.length > naming.end;
+  const namesAnother = known.some((other) => other.session !== session && other.names.some((name) => spotsOf(text, name).some((s) => isOutside(s, name))));
+  return namesAnother ? null : { key: session.key, askIds: fittingAsks(naming, session.asks) };
+}
+function namedSession(ask, sessions) {
+  const to = destinationOf(ask, sessions);
+  if (to === null)
+    return null;
+  const [only = null, ...others] = to.askIds;
+  return { key: to.key, askId: others.length === 0 ? only : null };
+}
+
+// ../core/view/go-there.ts
+function namedIn(tree) {
+  let sessions = null;
+  const nameable = () => [...tree.byKey.values()].flatMap(({ summary: { sessionKey, state, name, head, asks } }) => state === "ended" ? [] : [{ key: sessionKey, names: [name, head?.title], asks }]);
+  return (ownKey, item) => {
+    if (item.helps.length > 0 || item.prAsk)
+      return null;
+    sessions ??= nameable();
+    const named = namedSession(item.ask, sessions);
+    const isElsewhere = named !== null && named.key !== ownKey;
+    const isReachable = named !== null && tree.byKey.get(named.key)?.summary.state !== "unreachable";
+    return isElsewhere && isReachable ? named : null;
+  };
+}
+var steppedBack = (key) => key.slot === "action" && key.action.emphasis === "primary" ? { ...key, action: { ...key.action, emphasis: "normal" } } : key;
+function withGoThere(plan, named) {
+  if (named === null || plan.sessionKey !== null)
+    return plan;
+  const answers = [...plan.options.map((o) => o.action), ...plan.results.flatMap((k) => ("action" in k) ? [k.action] : [])];
+  const emphasis = answers.some((a) => a.emphasis === "primary") ? "normal" : "primary";
+  return {
+    ...plan,
+    sessionKey: { label: ROW_COPY.goToSession, emphasis, to: named },
+    keys: plan.keys.map(steppedBack)
+  };
+}
+var isAnswer2 = (b) => b.is === "press" && b.icon !== "retry" && (b.isResult === true || b.press.action === "answer");
+function scopedWithGoThere(buttons, named) {
+  if (named === null)
+    return buttons;
+  const answers = buttons.filter(isAnswer2);
+  const others = buttons.filter((b) => !isAnswer2(b) && b.is !== "go-to-session");
+  const emphasis = answers.some((b) => b.emphasis === "primary") ? "normal" : "primary";
+  const goThere = { is: "go-to-ask", label: ROW_COPY.goToSession, emphasis, hotkey: null, to: named };
+  return [
+    ...answers,
+    goThere,
+    ...others.map((b) => b.emphasis === "primary" ? { ...b, emphasis: "normal" } : b)
+  ];
+}
 
 // src/draw-scoped-ask.ts
 function scopedFieldOf(rowId, isDiscard) {
@@ -15924,13 +16048,9 @@ function askRowBlock(row, o) {
   const isOpen = isSelected && !isCollapsed;
   const isTyping = isOpen && ui.typing === blockId;
   const hasGoThere = entry?.terminal != null && holdsUp(row);
-  const isAllShown = ui.optionsShown.has(blockId);
   const own = isOpen ? ownRowOf(entry?.pressed?.view ?? entry?.view, row.ask.id) : null;
   const named = own?.item ? ui.namedBy?.(row.sessionKey, own.item) ?? null : null;
   const local = ui.localResults.get(blockId);
-  const connector = isOpen ? scopedConnector(row, isAllShown) : null;
-  const answerTree = scopedAnswerTree(row, isAllShown);
-  const answers = (answerTree?.notes ?? []).map((note, n) => ({ buttonId: answerButtonId(row.key, n), note }));
   const { pr } = row.ask;
   const { title, under, isNamedByTitle } = askLines(row, o.openLead !== undefined || card?.isNamedAbove);
   const source = (pr ? under : [under, card?.source].filter(Boolean).join(DOT)) || null;
@@ -15939,7 +16059,8 @@ function askRowBlock(row, o) {
   const from = isOpen && !card?.isOwn ? rowFrom(row, { group: o.group, isNamedByTitle }) : null;
   const contextLine = (text) => text ? [{ part: "context", text, tone: "muted" }] : [];
   const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0;
-  const buttons = isOpen ? plannedButtons(scopedWithGoThere(scopedAskButtons(row, hasGoThere, isAllShown, own, true), named), {
+  const options = scopedAskOptions(row);
+  const planned = isOpen ? plannedButtons(scopedWithGoThere(scopedAskButtons(row, hasGoThere, own, true), named), {
     rowKey: row.key,
     blockId,
     rowId: row.ask.id,
@@ -15950,18 +16071,25 @@ function askRowBlock(row, o) {
     actions: o.actions,
     own,
     local,
-    connector,
+    options,
     openUrl: prAskPage(row.ask),
     ...pr ? { prAsk: pr } : {}
-  }).filter((b) => !isTyping || b.isOption) : [];
-  const reasonLines = row.ask.recReason && !answerTree ? [{ part: "note", text: `Recommended: ${row.ask.recReason}`, tone: "muted" }] : [];
+  }) : [];
+  const isPointsAlone = options.length === 0 && planned.some((b) => b.does.is === "points");
+  const controls = controlLines(planned, {
+    id: blockId,
+    kind: row.ask.kind === "question" && !isPointsAlone || row.ask.kind === "task" ? row.ask.kind : "plain",
+    isTyping,
+    isShown: (id) => ui.optionsShown.has(id),
+    reasons: reasonsOf(row.ask, options),
+    canPutOff: isOpen
+  });
   const body = isOpen ? [
     ...from && !isSourceFirst ? fromLines(from, lead) : [],
     ...row.ask.command ? [commandLine(row.ask.command)] : [],
     ...contextLine(o.context),
     ...contextLine(pr ? null : row.ask.context),
-    ...connector === "results" ? [] : reasonLines,
-    ...connector === "results" ? [resultsLine(buttons), ...reasonLines] : answerLines(answers)
+    ...controls.body
   ] : [];
   return {
     kind: "row",
@@ -15980,9 +16108,7 @@ function askRowBlock(row, o) {
     isSelected,
     ...isCollapsed ? { isCollapsed: true } : {},
     body,
-    ...connector ? { connector } : {},
-    ...isOpen && answerTree ? sideBySideOf(answers, answerTree.answerRow) : {},
-    buttons,
+    buttons: controls.buttons,
     field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
   };
 }
@@ -15999,6 +16125,15 @@ function undoButtons(row, state, undoId) {
     { ...button(undoId, actionLabel(undo), emphasis, { is: "press", press, effects: [], kind }), isOut, runsOutAt }
   ];
 }
+var isAnswered3 = ({ isResponse, reply, offersUndo, undoLabel }) => isResponse === true || reply !== undefined || offersUndo && undoLabel === ROW_COPY.undo;
+function answerLine(row, state) {
+  const options = row.item?.options ?? [];
+  const picked = options.find((o) => outcomeLabel({ outcome: o }) === state.label);
+  const name = picked === undefined ? state.label : answerName(options, picked);
+  const line = settledLabel({ ...state, label: name });
+  const title = rowTitle(row, "herdr");
+  return { label: responseWords(line) ?? line, asked: saysQuestion(state.reply ?? name, title) ? null : title };
+}
 function settledRowBlock(row, state, place) {
   const { feedback } = row;
   const text = rowFeedbackText(row, "herdr");
@@ -16013,7 +16148,7 @@ function settledRowBlock(row, state, place) {
     isAgeHidden: true,
     feedback: text && feedback ? { text, tone: feedbackTone(feedback), source: feedback } : null,
     settled: {
-      label: settledLabel(state),
+      ...isAnswered3(state) ? answerLine(row, state) : { label: settledLabel(state) },
       markTint: markTone === "muted" ? null : markTone,
       at: state.at,
       keepsUndoSpace: state.keepsUndoSpace === true
@@ -16049,7 +16184,9 @@ function scopedSettledBlock({ key, sessionKey, shortName }, settled, { ui, actio
   const error = rowFeedbackOf(id, settled.row.id, lookup(sessionKey), ui.pressErrors);
   if (block.buttons.some((b) => !b.isOut))
     actions.set(undoId, undoTarget(settled, { id: undoId, sessionKey, sessionName: shortName }));
-  return { ...block, ...place, opens: sessionKey, feedback: error ?? block.feedback };
+  const { source, ...rest } = place;
+  const from = source === undefined || isAnswerLine(block) ? {} : { source };
+  return { ...block, ...rest, ...from, opens: sessionKey, feedback: error ?? block.feedback };
 }
 
 // src/resume-all.ts
@@ -16309,7 +16446,7 @@ function findingRowBlock(row, { ui, actions, replyTargets, lookup, clock }, isSe
   const isOpen = isSelected && !isCollapsed;
   const isTyping = isOpen && typing === blockId;
   const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0;
-  const buttons = isOpen && !isTyping ? plannedButtons(scopedFindingButtons(row), {
+  const planned = isOpen ? plannedButtons(scopedFindingButtons(row), {
     rowKey: row.key,
     blockId,
     rowId: row.finding.id,
@@ -16319,11 +16456,20 @@ function findingRowBlock(row, { ui, actions, replyTargets, lookup, clock }, isSe
     preconditions,
     actions
   }) : [];
+  const controls = controlLines(planned, {
+    id: blockId,
+    kind: "finding",
+    isTyping,
+    isShown: (id) => ui.optionsShown.has(id),
+    reasons: [],
+    canPutOff: isOpen
+  });
   const { mark, tone } = FINDING_GROUPS[row.finding.kind];
   const { detail } = row.finding;
   const body = isOpen ? [
     ...fromLines(rowFrom(row)),
-    ...detail ? [{ part: "detail", text: detail, ...spansOf(detail), tone: null }] : []
+    ...detail ? [{ part: "detail", text: detail, ...spansOf(detail), tone: null }] : [],
+    ...controls.body
   ] : [];
   return {
     kind: "row",
@@ -16340,7 +16486,7 @@ function findingRowBlock(row, { ui, actions, replyTargets, lookup, clock }, isSe
     isSelected,
     ...isCollapsed ? { isCollapsed: true } : {},
     body,
-    buttons,
+    buttons: controls.buttons,
     field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
   };
 }
@@ -16773,7 +16919,6 @@ var SMALL_GAP = SPACE_UNIT;
 var LINK_PAD = SMALL_GAP;
 var INSET = 3 * SPACE_UNIT;
 var BUTTON_PAD_X = BUTTON_PAD_X_PT;
-var BUTTON_LABEL_X = BUTTON_BORDER_PT + BUTTON_PAD_X;
 var TEXT_PILL_PAD_X = TEXT_PILL_PAD_X_PT;
 var FILL_INSET = FILL_INSET_PT;
 var FILL_RADIUS = FILL_RADIUS_PT;
@@ -17514,7 +17659,7 @@ function withPrSessions(blocks, under, ownRefs) {
     return b.kind === "pr" && names.length > 0 ? { ...b, unlisted: [...b.unlisted, `Also in ${names.join(", ")}`] } : b;
   });
 }
-var lineOf = (id, text, isStrong) => ({
+var lineOf2 = (id, text, isStrong) => ({
   kind: "note",
   id,
   text,
@@ -17527,8 +17672,8 @@ var lineOf = (id, text, isStrong) => ({
 var ALL_SHOWN = { isUnfolded: () => true, effectsOf: () => [] };
 function messagePageBlocks(message, under, tab) {
   const said = [
-    lineOf("message title", message.title, true),
-    ...message.hint === null ? [] : [lineOf("message hint", message.hint, false)],
+    lineOf2("message title", message.title, true),
+    ...message.hint === null ? [] : [lineOf2("message hint", message.hint, false)],
     ...under?.notices ?? []
   ];
   if (under === null)
@@ -17958,13 +18103,13 @@ function newRowsLabel([first = "", ...others]) {
 // ../core/view/put-away.ts
 var PUT_AWAY_COPY = { notNow: "Not now", settled: "Put away", undo: "Undo" };
 var sessionOf = (row) => row.is === "agent" ? row.agent.opens : row.row.sessionKey;
-function wordsOf(row) {
+function wordsOf3(row) {
   if (row.is === "agent")
     return [row.agent.since];
   return [saidBy(row.row), holdsUp(row.row) ? row.row.ask.at : null];
 }
 var canPutAway = (row) => row.is !== "agent" || row.agent.since !== null;
-var askedBy = (row) => shortHash(JSON.stringify(wordsOf(row)));
+var askedBy = (row) => shortHash(JSON.stringify(wordsOf3(row)));
 var isPutAway = (row, putAway) => canPutAway(row) && putAway.some((p) => p.id === row.id && p.asked === askedBy(row));
 
 // ../core/view/project-list.ts
@@ -18273,13 +18418,14 @@ function putAwayTarget(id, row, is, closedAt) {
   const putAway = { is, row: { id: row.id, sessionKey, asked: askedBy(row) } };
   return { id, sessionKey, label: "", preconditions: [], putAway, ...closedAt && { closedAt } };
 }
-function notNowButtons(row, open, { canSave }, actions) {
-  const isOpen = open.isSelected && open.isCollapsed !== true && open.field === null;
-  if (!isOpen || !canSave || !canPutAway(row))
-    return [];
+function withNotNow(row, r, { canSave }, actions) {
+  if (!isOpenRow2(r) || !canSave || !canPutAway(row))
+    return r;
+  if (r.field !== null)
+    return withLineEnd(r, null);
   const id = `${row.id} not-now`;
   actions.set(id, putAwayTarget(id, row, "not-now"));
-  return [button(id, PUT_AWAY_COPY.notNow, "quiet", { is: "nothing" }, NOT_NOW_KEY)];
+  return withLineEnd(r, button(id, PUT_AWAY_COPY.notNow, "quiet", { is: "nothing" }, NOT_NOW_KEY));
 }
 function putAwayBlock(project, { row: { at }, canUndo }, o) {
   const { row } = project;
@@ -18307,8 +18453,7 @@ function rowOf(project, pageKey, putAway, o) {
   const settling = putAway.settling.find((s) => s.row.id === row.id && s.row.asked === askedBy(row));
   if (settling)
     return putAwayBlock(project, settling, o);
-  const block = waitingBlock(project, pageKey, o);
-  return { ...block, buttons: [...block.buttons, ...notNowButtons(row, block, putAway, o.actions)] };
+  return withNotNow(row, waitingBlock(project, pageKey, o), putAway, o.actions);
 }
 var stillBlock = (project) => ({
   kind: "row",
@@ -18421,13 +18566,15 @@ function rowOf2(r, selected, collapsed) {
   const isSelected = r.isSelectable && r.id === selected;
   const isCollapsed = collapsed.includes(r.id);
   const isOpen = isSelected && !isCollapsed;
-  const { warning, ...row } = r;
+  const { warning, canPutOff, ...row } = r;
+  const controls = { id: r.id, kind: "plain", isTyping: false, isShown: () => false, reasons: [], canPutOff };
+  const lines = controlLines(r.buttons, controls);
   return {
     ...row,
     isSelected,
     ...isCollapsed && { isCollapsed },
-    body: isOpen ? r.body : [],
-    buttons: isOpen ? r.buttons : [],
+    body: isOpen ? [...r.body, ...lines.body] : [],
+    buttons: isOpen ? lines.buttons : [],
     ...isOpen && warning && { warning }
   };
 }
@@ -18451,6 +18598,7 @@ function threadRow(screen, pr, t, presses, isUnderAsk = false) {
     settled: null,
     isDim: text.mark.isDone,
     isSelectable: text.fold === null,
+    canPutOff: !isUnderAsk && !text.mark.isDone,
     body: [
       ...quote ? [{ part: "prText", text: quote, ...spansOf(quote), tone: null }] : [],
       { part: "prText", text: `${threadWhere(t)}${DOT}@${t.author}`, tone: "muted" },
@@ -18489,6 +18637,7 @@ function checkRow(screen, pr, c, presses) {
     settled: null,
     isDim: false,
     isSelectable: text.fold === null,
+    canPutOff: true,
     body: [{ part: "prText", text: text.meta, tone: "muted" }],
     buttons: [
       ...sessionButtons(id, plan.sessionKey),
@@ -18733,6 +18882,93 @@ function rowWaits(screen, { tab, optionsShown }) {
   return groupsOf(view, tab, shownSince).flatMap((g) => g.rows).flatMap((r) => [waitOf(r, collapsed), ...under(r)]);
 }
 
+// src/row-buttons.ts
+function rowDoes(row, press, kind, { agent, view }) {
+  if (isPrPress(press))
+    return askPrDoes(view, press, kind);
+  if (press.action === "type")
+    return { is: "type", rowId: row.id, text: "", hint: replyHint(row, agent) };
+  if (press.action === "discard")
+    return { is: "leave", rowId: row.id, isDiscard: true };
+  const effects = kind === "local" ? localEffects(row, press) : [];
+  return { is: "press", press, effects, kind };
+}
+function labelOf(row, { press, label }) {
+  const options = row.item?.options ?? [];
+  return press.action === "answer" && label === press.option ? answerName(options, press.option) : label;
+}
+function rowButtons(row, plan, screen, isCommentsShown, points = null) {
+  const { options, results, keys, more, sessionKey } = plan;
+  const answers = options.map((o, n) => ({
+    ...button(`${row.id} ${n}`, labelOf(row, o.action), o.action.emphasis, rowDoes(row, o.action.press, o.action.kind, screen), o.hotkey ?? null),
+    isOut: o.action.isOut,
+    role: "answer"
+  }));
+  const keyButton = (k, n) => {
+    const id = `${row.id} ${options.length + n}`;
+    if (k.slot === "allOptions") {
+      const showOptions = [{ id: row.id, isShown: !isCommentsShown }];
+      return button(id, k.label, k.emphasis, { is: "view", change: { showOptions } }, k.hotkey ?? null);
+    }
+    if (k.slot === "retry")
+      return button(id, k.label, k.emphasis, rowDoes(row, k.press, k.kind, screen));
+    const { action } = k;
+    const does = rowDoes(row, action.press, action.kind, screen);
+    return {
+      ...button(id, labelOf(row, action), action.emphasis, does, k.hotkey ?? null),
+      isOut: action.isOut,
+      role: roleOfPress(action.press.action),
+      ...action.isFollowUp ? { isFollowUp: true } : {},
+      ...action.icon === "open" ? { isOpening: true } : {}
+    };
+  };
+  const isReply = (k) => ("action" in k) && k.action.press.action === "type";
+  const isPreviews = (k) => ("action" in k) && k.action.press.action === "previews";
+  const lineOf = (k, n) => {
+    if (points && isPreviews(k))
+      return [];
+    const drawn = keyButton(k, results.length + n);
+    return points && isReply(k) ? [points, drawn] : [drawn];
+  };
+  return [
+    ...answers,
+    ...results.map((k, n) => keyButton(k, n)),
+    ...sessionButtons(row.id, sessionKey),
+    ...[...keys, ...more].flatMap(lineOf)
+  ];
+}
+function pointsButtonOf(row, ui, view) {
+  const points = pointsButton(ui, view, row);
+  if (!points)
+    return null;
+  const { hotkey, event } = points;
+  const emphasis = row.item?.options.length ? "normal" : "primary";
+  return button(`${row.id} points`, pointsLabel(points), emphasis, { is: "points", event }, hotkey);
+}
+function kindOf2(row, points) {
+  const isPointsAlone = points !== null && !row.item?.options.length;
+  if (row.state.is !== "open" || isPointsAlone || row.type === "pr" || row.type === "dialog")
+    return "plain";
+  return row.type;
+}
+function openRowButtons(row, ui, screen, text) {
+  const isShown = (id) => ui.optionsShown.includes(id);
+  const isCommentsShown = isShown(row.id);
+  const named = row.item ? screen.named?.(row.item) ?? null : null;
+  const plan = withGoThere(rowKeyPlan(row, row.type !== "pr" || isCommentsShown, outsideOf(screen)), named);
+  const points = pointsButtonOf(row, ui, screen.view);
+  const lines = controlLines(rowButtons(row, plan, screen, isCommentsShown, points), {
+    id: row.id,
+    kind: kindOf2(row, points),
+    isTyping: ui.typing === row.id,
+    isShown,
+    reasons: row.item ? reasonsOf(row.item, row.item.options) : [],
+    canPutOff: row.state.is === "open"
+  });
+  return { ...lines, warning: rowPlanWarning(plan, screen.isSendHeld, text) };
+}
+var settledRowButtons = (row, screen) => rowButtons(row, rowKeyPlan(row, true, outsideOf(screen)), screen, false);
+
 // src/pr-line-out.ts
 function prLineOut(pr, { outs, lines }) {
   const lineOf = rowLineOf(outs, lines);
@@ -18758,62 +18994,6 @@ function prLineOut(pr, { outs, lines }) {
 
 // src/draw.ts
 var LOOK2 = "herdr";
-function rowDoes(row, press, kind, { agent, view }) {
-  if (isPrPress(press))
-    return askPrDoes(view, press, kind);
-  if (press.action === "type")
-    return { is: "type", rowId: row.id, text: "", hint: replyHint(row, agent) };
-  if (press.action === "discard")
-    return { is: "leave", rowId: row.id, isDiscard: true };
-  const effects = kind === "local" ? localEffects(row, press) : [];
-  return { is: "press", press, effects, kind };
-}
-function rowButtons(row, plan, screen, points = null) {
-  const { options, results, keys, more, sessionKey } = plan;
-  const answers = options.map((o, n) => ({
-    ...button(`${row.id} ${n}`, actionLabel(o.action), o.action.emphasis, rowDoes(row, o.action.press, o.action.kind, screen), o.hotkey ?? null),
-    isOut: o.action.isOut,
-    isOption: true,
-    ...o.action.isPrimary ? { unmarkedLabel: o.action.label } : {}
-  }));
-  const keyButton = (k, n) => {
-    const id = `${row.id} ${options.length + n}`;
-    if (k.slot === "allOptions")
-      return button(id, k.label, k.emphasis, { is: "view", change: { showOptions: row.id } }, k.hotkey ?? null);
-    if (k.slot === "retry")
-      return button(id, k.label, k.emphasis, rowDoes(row, k.press, k.kind, screen));
-    const { action } = k;
-    const does = rowDoes(row, action.press, action.kind, screen);
-    return {
-      ...button(id, actionLabel(action), action.emphasis, does, k.hotkey ?? null),
-      isOut: action.isOut,
-      ...action.isFollowUp ? { isFollowUp: true } : {},
-      ...action.icon === "open" ? { isOpening: true } : {}
-    };
-  };
-  const isReply = (k) => ("action" in k) && k.action.press.action === "type";
-  const isPreviews = (k) => ("action" in k) && k.action.press.action === "previews";
-  const lineOf = (k, n) => {
-    if (points && isPreviews(k))
-      return [];
-    const drawn = keyButton(k, results.length + n);
-    return points && isReply(k) ? [points, drawn] : [drawn];
-  };
-  return [
-    ...answers,
-    ...results.map((k, n) => ({ ...keyButton(k, n), isOption: true })),
-    ...sessionButtons(row.id, sessionKey),
-    ...[...keys, ...more].flatMap(lineOf)
-  ];
-}
-function pointsButtonOf(row, ui, view) {
-  const points = pointsButton(ui, view, row);
-  if (!points)
-    return null;
-  const { hotkey, event } = points;
-  const emphasis = row.item?.options.length ? "normal" : "primary";
-  return button(`${row.id} points`, pointsLabel(points), emphasis, { is: "points", event }, hotkey);
-}
 function fieldOf2(rowId, isDiscard, send = ROW_COPY.send) {
   const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel;
   return {
@@ -18824,17 +19004,16 @@ function fieldOf2(rowId, isDiscard, send = ROW_COPY.send) {
     })
   };
 }
-function rowBody(row, answers) {
+function rowBody(row) {
   const detail = row.detail ?? (row.type === "pr" ? row.pointLines : null) ?? "";
   const lines = [
     ...row.commandLine ? [commandLine(row.commandLine)] : [],
     { part: "holdsUp", text: (row.type === "pr" ? null : row.noteLine) ?? "", tone: "muted" },
     { part: "context", text: row.contextLine ?? "", tone: "muted" },
     { part: "detail", text: detail, ...spansOf(detail), tone: null },
-    { part: "file", text: row.fileName ? `${ROW_COPY.relevantFile}${row.fileName}` : "", tone: "muted" },
-    ...answers
+    { part: "file", text: row.fileName ? `${ROW_COPY.relevantFile}${row.fileName}` : "", tone: "muted" }
   ];
-  return lines.filter((l) => l.text || l.lead || l.optionIds);
+  return lines.filter((l) => l.text || l.lead);
 }
 function rowAge(row, now) {
   const at = rowAgeAt(row.feedback, row.at);
@@ -18842,24 +19021,18 @@ function rowAge(row, now) {
 }
 function rowBlock(row, ui, selected, screen) {
   const { state, feedback: f } = row;
-  const isAllShown = ui.optionsShown.includes(row.id);
   const isCollapsed = screen.view.collapsed.includes(row.id);
   if (state.is === "settled") {
     const age = row.openAgeAt === null ? null : shortAgo(screen.now - row.openAgeAt);
     const settled = settledRowBlock(row, state, { id: row.id, undoId: `${row.id} undo`, age });
-    const plan = rowKeyPlan(row, isAllShown, outsideOf(screen));
-    const buttons = [...rowButtons(row, plan, screen), ...settled.buttons];
+    const buttons = [...settledRowButtons(row, screen), ...settled.buttons];
     return { ...settled, ...isCollapsed && { isCollapsed }, buttons };
   }
   const text = rowFeedbackText(row, LOOK2);
   const isSelected = row.id === selected;
   const isOpen = isSelected && !isCollapsed;
   const isTyping = ui.typing === row.id;
-  const named = isOpen && row.item ? screen.named?.(row.item) ?? null : null;
-  const plan = isOpen ? withGoThere(rowKeyPlan(row, isAllShown, outsideOf(screen)), named) : null;
-  const buttons = plan ? rowButtons(row, plan, screen, pointsButtonOf(row, ui, screen.view)) : [];
-  const answers = plan?.options.map((o, n) => ({ buttonId: `${row.id} ${n}`, note: o.note })) ?? [];
-  const warning = plan ? rowPlanWarning(plan, screen.isSendHeld, text) : null;
+  const open = isOpen ? openRowButtons(row, ui, screen, text) : null;
   return {
     kind: "row",
     id: row.id,
@@ -18874,12 +19047,10 @@ function rowBlock(row, ui, selected, screen) {
     isSelectable: true,
     isSelected,
     ...isCollapsed && { isCollapsed },
-    body: plan ? rowBody(row, plan.results.length > 0 ? [resultsLine(buttons)] : answerLines(answers)) : [],
-    ...plan?.connector ? { connector: plan.connector } : {},
-    ...plan ? sideBySideOf(answers, plan.answerRow) : {},
-    buttons: isTyping ? buttons.filter((b) => b.isOption) : buttons,
+    body: open ? [...rowBody(row), ...open.body] : [],
+    buttons: open?.buttons ?? [],
     field: isOpen && isTyping ? fieldOf2(row.id, fieldExit(row) === "discard") : null,
-    ...warning && { warning }
+    ...open?.warning && { warning: open.warning }
   };
 }
 var withComments = (row, comments) => comments.length === 0 ? [row] : [{ ...row, tree: [{ depth: 0, is: "down" }] }, ...comments];
@@ -19746,6 +19917,7 @@ var addedStatusId = (id, n) => `status above ${id} ${n}`;
 var statusLineId = (id, n) => `status above ${id} line ${n}`;
 var aboveId = (id) => `above ${id}`;
 var aboveLineId = (id) => `above line ${id}`;
+var laterLinesId = (id) => `later ${id}`;
 var addedId = (id) => `added ${id}`;
 var addedLinesId = (id) => `added lines ${id}`;
 var droppedId = (id) => `dropped ${id}`;
@@ -19777,6 +19949,8 @@ function stepHeldLine(kept, place, now, leaveMs) {
 var heldLineEndsAt = (kept, leaveMs) => kept?.leftAt == null ? null : kept.leftAt + leaveMs;
 
 // src/body-lines.ts
+var comesUntil = (a) => (a.later?.cameAt ?? a.cameAt) + LINE_COMES_MS;
+var droppedBox = (d, id) => d.wasOpening ? { box: addedId(id), lines: addedLinesId(id) } : { box: droppedId(id), lines: droppedLinesId(id) };
 var LINE_COMES_MS = NEXT_FRAME_MS + HEIGHT_SETTLE_MS;
 var DROPPED_MS = HOLD_MS + HEIGHT_SETTLE_MS;
 var hasActions = (r) => r.buttons.length > 0 || r.field !== null;
@@ -19785,12 +19959,15 @@ function addedAt(keys, added) {
   const isThere = added.keys.length > 0 && added.keys.every((k, i) => keys[added.at + i] === k);
   return isThere ? added.at : -1;
 }
-function stepAdded(was, last, keys, now, isAtOnce) {
+function stepAdded(was, lastBody, keys, now, isAtOnce) {
   if (isAtOnce)
     return null;
-  if (was && now < was.cameAt + LINE_COMES_MS && addedAt(keys, was) >= 0)
+  const last = lastBody?.body.map(bodyKey);
+  const isOpening = was !== undefined && now < comesUntil(was) && addedAt(keys, was) >= 0;
+  const isLonger = last !== undefined && keys.length > last.length;
+  if (isOpening && !isLonger)
     return was;
-  if (last === undefined || keys.length <= last.length)
+  if (!isLonger)
     return null;
   let head = 0;
   while (head < last.length && keys[head] === last[head])
@@ -19798,29 +19975,44 @@ function stepAdded(was, last, keys, now, isAtOnce) {
   let tail = 0;
   while (tail < last.length - head && keys[keys.length - 1 - tail] === last[last.length - 1 - tail])
     tail++;
-  return head + tail < last.length ? null : { keys: keys.slice(head, keys.length - tail), at: head, cameAt: now };
+  if (head + tail < last.length)
+    return isOpening ? was : null;
+  const run = {
+    keys: keys.slice(head, keys.length - tail),
+    at: head,
+    cameAt: now,
+    cameAtRowEnd: lastBody?.endsRow === true
+  };
+  if (!isOpening)
+    return run;
+  const isAtEnd = head === was.at + was.keys.length;
+  return isAtEnd ? { ...was, keys: [...was.keys, ...run.keys], later: { from: was.later?.from ?? was.keys.length, cameAt: now } } : was;
 }
-function stepDropped(was, last, keys, now, isAtOnce) {
+function stepDropped(was, opening, last, keys, now, isAtOnce) {
   if (isAtOnce)
     return null;
   if (was && now < was.leftAt + DROPPED_MS && was.keys.join(`
 `) === keys.join(`
 `))
     return was;
-  if (last === undefined || keys.length >= last.length)
+  if (last === undefined || keys.length >= last.body.length)
     return null;
-  const lastKeys = last.map(bodyKey);
+  const lastKeys = last.body.map(bodyKey);
   let head = 0;
   while (head < keys.length && keys[head] === lastKeys[head])
     head++;
   let tail = 0;
   while (tail < keys.length - head && keys[keys.length - 1 - tail] === lastKeys[lastKeys.length - 1 - tail])
     tail++;
-  const lines = last.slice(head, last.length - tail);
-  const isPlain = lines.every((l) => l.optionIds === undefined && !l.isOptionNote);
-  return head + tail < keys.length || !isPlain ? null : { lines, at: head, keys, leftAt: now };
+  if (head + tail < keys.length)
+    return null;
+  const lines = last.body.slice(head, last.body.length - tail);
+  const wasOpening = opening !== undefined && now < comesUntil(opening) && lines.map(bodyKey).join(`
+`) === opening.keys.join(`
+`);
+  return { lines, buttons: last.buttons, at: head, keys, leftAt: now, wasOpening };
 }
-function stepBodies(blocks, last, now, isAtOnce) {
+function stepBodies(blocks, last, now, isAtOnce, isStatusUnder) {
   const bodies = new Map;
   const added = new Map;
   const dropped = new Map;
@@ -19828,24 +20020,26 @@ function stepBodies(blocks, last, now, isAtOnce) {
     if (b.kind !== "row" || !isOpenRow2(b) || !hasActions(b))
       return b;
     const keys = b.body.map(bodyKey);
-    const lastLines = last.bodies.get(b.id);
-    bodies.set(b.id, b.body);
-    const d = stepDropped(last.dropped.get(b.id), lastLines, keys, now, isAtOnce);
+    const lastBody = last.bodies.get(b.id);
+    const hasField = b.field !== null;
+    bodies.set(b.id, { body: b.body, buttons: b.buttons, hasField, endsRow: !hasField && !isStatusUnder(b) });
+    const comesAtOnce = isAtOnce || lastBody !== undefined && lastBody.hasField !== hasField;
+    const d = stepDropped(last.dropped.get(b.id), last.added.get(b.id), lastBody, keys, now, comesAtOnce);
     if (d)
       return dropped.set(b.id, d), { ...b, droppedLines: d };
-    const a = stepAdded(last.added.get(b.id), lastLines?.map(bodyKey), keys, now, isAtOnce);
+    const a = stepAdded(last.added.get(b.id), lastBody, keys, now, comesAtOnce);
     if (a)
       added.set(b.id, a);
     return a ? { ...b, addedLines: a } : b;
   });
   const ends = [
-    ...[...added.values()].flatMap((a) => [a.cameAt + NEXT_FRAME_MS, a.cameAt + LINE_COMES_MS]),
+    ...[...added.values()].flatMap((a) => [(a.later ?? a).cameAt + NEXT_FRAME_MS, comesUntil(a)]),
     ...[...dropped.values()].flatMap((d) => [d.leftAt + NEXT_FRAME_MS, d.leftAt + HOLD_MS, d.leftAt + DROPPED_MS])
   ];
   return { blocks: shown, bodies, added, dropped, ends: ends.filter((at) => at > now) };
 }
 var addedRise = (r, now, heights) => r.addedLines === undefined || now === r.addedLines.cameAt ? 0 : Math.max(0, (heights.get(addedLinesId(r.id)) ?? 0) - (heights.get(addedId(r.id)) ?? 0));
-var droppedDrop = (r, now, heights) => r.droppedLines !== undefined && now >= r.droppedLines.leftAt + HOLD_MS ? heights.get(droppedId(r.id)) ?? 0 : 0;
+var droppedDrop = (r, now, heights) => r.droppedLines !== undefined && now >= r.droppedLines.leftAt + HOLD_MS ? heights.get(droppedBox(r.droppedLines, r.id).box) ?? 0 : 0;
 function withDropped(r, lines) {
   const d = r.droppedLines;
   const isThere = d !== undefined && lines.map(bodyKey).join(`
@@ -19877,7 +20071,7 @@ var isStatusUnder = (r) => {
   const isBesideMessage = r.feedback.above !== undefined && hasActions(r);
   return r.isStatusHeldUnder === true || isBesideMessage || isStatusUnderActions(r.feedback.source, hasActions(r));
 };
-var lineOf2 = (f, cameAt, isAgain, isSwapped = false) => ({
+var lineOf3 = (f, cameAt, isAgain, isSwapped = false) => ({
   text: f.text,
   tone: f.tone,
   source: f.source,
@@ -19943,7 +20137,7 @@ function holdLinesAbove(blocks, last, now, isAtOnce = false, isInput = false, fa
     const prior = last.comes.get(key);
     const isNewKind = !isAtOnce && was !== undefined && isOtherLine(was, own);
     const come = letGo ? { at: now, isAgain: true, isSwapped: true } : isNewKind ? { at: now, isAgain: true, isSwapped: false } : prior !== undefined && now < prior.at + LINE_COMES_MS ? prior : !isAtOnce && last.bare.has(key) ? { at: now, isAgain: false, isSwapped: false } : undefined;
-    afterTitle.set(key, lineOf2(own, come?.at, come?.isAgain === true));
+    afterTitle.set(key, lineOf3(own, come?.at, come?.isAgain === true));
     if (come === undefined)
       return b;
     comes.set(key, come);
@@ -19998,7 +20192,7 @@ function holdLinesAbove(blocks, last, now, isAtOnce = false, isInput = false, fa
     const cameAt = isNewLine || isComeAgain ? now : isDrawn ? kept.line.cameAt : undefined;
     const isAgain = isComeAgain || isKeptComing && kept.line.isAgain === true;
     const isSwapped = isAfterLeave || isKeptComing && kept.line.isSwapped === true;
-    const own = ownStatus !== null ? lineOf2(ownStatus, cameAt, isAgain, isSwapped) : null;
+    const own = ownStatus !== null ? lineOf3(ownStatus, cameAt, isAgain, isSwapped) : null;
     const isOwnFailure = above !== undefined || f !== null && isFailure(f.source);
     const step = stepHeldLine(kept, { own, isOwnFailure, isUnder: f !== null && isUnder, isPressUnderWay: isUnderWay }, now, HELD_LEAVE_MS);
     if (step.kept)
@@ -20013,7 +20207,7 @@ function holdLinesAbove(blocks, last, now, isAtOnce = false, isInput = false, fa
     const isHeldOnly = d.leftAt !== null || d.isHidden;
     return !isHeldOnly && isComing(line, now) ? comingRow(withHeld, line) : withHeld;
   });
-  const withAdded = stepBodies(shown, last, now, isAtOnce);
+  const withAdded = stepBodies(shown, last, now, isAtOnce, isStatusUnder);
   const ends = [...next.values()].flatMap((k) => isComing(k?.line, now) ? [k.line.cameAt + NEXT_FRAME_MS, k.line.cameAt + LINE_COMES_MS].filter((at) => at > now) : leaveEnds(k, now));
   for (const { at } of comes.values())
     ends.push(...[at + NEXT_FRAME_MS, at + LINE_COMES_MS].filter((t) => t > now));
@@ -20103,7 +20297,7 @@ function partTextsOf(s) {
 var partKeyOf = (s, part) => partTextsOf(s)[part] ?? "";
 var changedParts = (was, b) => STATUS_PARTS.filter((part) => partKeyOf(was, part) !== partKeyOf(b, part));
 var endsAt = (s) => (s.inAt ?? Infinity) + NEXT_FRAME_MS + HEIGHT_SETTLE_MS + ENTER_FADE_MS;
-var wordsOf2 = (b) => b.kind === "note" && b.bar === undefined || b.kind === "rule" ? b.text : b.kind === "line" ? `${b.text ?? ""}
+var wordsOf4 = (b) => b.kind === "note" && b.bar === undefined || b.kind === "rule" ? b.text : b.kind === "line" ? `${b.text ?? ""}
 ${b.under ?? ""}` : b.kind === "banner" ? `${b.cause ?? `${b.banner.lead}
 ${b.banner.body ?? ""}`}
 ${b.banner.over ?? ""}` : b.kind === "empty" ? `${b.empty.title}
@@ -20113,7 +20307,7 @@ function partsOf2(was, b) {
     return null;
   if (isParted(was) && isParted(b))
     return changedParts(was, b);
-  return wordsOf2(was) !== wordsOf2(b) ? null : [];
+  return wordsOf4(was) !== wordsOf4(b) ? null : [];
 }
 var isFormOf = (s, b) => partsOf2(s.from, b)?.length === 0;
 var isOtherForm = (was, b) => partsOf2(was, b)?.length !== 0;
@@ -20369,28 +20563,413 @@ function besidePillCount(buttons, lastPill, p, room) {
 import { div as div3 } from "gpui-kit";
 import { h_flex as h_flex2, v_flex } from "gpui-base";
 
+// src/form-back.ts
+var panelLinesOf = (r) => JSON.stringify([
+  r.body.map((l) => [l.part, l.lead, l.text, l.optionIds]),
+  r.buttons.map((b) => [b.id, b.label]),
+  r.field !== null,
+  r.warning ?? null
+]);
+var isBackTo = (s, b) => s?.inAt === null && b.kind === "row" && isSettledRow(s.from) === isSettledRow(b) && s.from.settled?.label === b.settled?.label && isOpenRow2(s.from) === isOpenRow2(b) && (!isOpenRow2(b) || panelLinesOf(s.from) === panelLinesOf(b));
+
+// src/rewritten-row.ts
+var asksOf = (row) => ({
+  title: row.title,
+  answers: JSON.stringify(row.buttons.flatMap(({ id, role, does, emphasis }) => (role === "answer" || role === "step") && does.is === "press" ? [[id, does.press, emphasis]] : []))
+});
+var isSameAsk = (was, now) => was.title === now.title && was.answers === now.answers;
+var buttonLines = (r) => [
+  ...r.body.filter((l) => l.optionIds !== undefined).map(bodyKey),
+  ...r.field ? ["field"] : []
+];
+function isRunAdded(a, b) {
+  const [few, many] = a.length < b.length ? [a, b] : [b, a];
+  let head = 0;
+  while (head < few.length && few[head] === many[head])
+    head++;
+  const tail = few.length - head;
+  return tail === 0 || few.slice(head).every((l, i) => l === many[many.length - tail + i]);
+}
+function isRewritten2(was, b) {
+  const isOpenOnBoth = isOpenRow2(was) && isOpenRow2(b) && was.settled === null && b.settled === null;
+  if (!isOpenOnBoth || b.field !== null)
+    return false;
+  const [before, after] = [buttonLines(was), buttonLines(b)];
+  if (before.length === 0 || after.length === 0)
+    return false;
+  const isOtherLayout = before.length !== after.length && !isRunAdded(before, after);
+  return isOtherLayout || !isSameAsk(asksOf(was), asksOf(b));
+}
+
+// src/panel-space.ts
+var spaceNow = (s, now) => aimNow(s, now);
+var isGrowingFrom = (rest, space) => rest !== null && space.to > rest.to + HEIGHT_SPRING.epsilon;
+var aimSpace = (last, to, now) => reAimSpring(last, to, now);
+var spaceFadesAt = (space) => space.at + Math.max(NEXT_FRAME_MS, enterDelayMs(space.to, space.from));
+
+// src/panel-steps.ts
+function timed(now, from, fades) {
+  let at = now;
+  let opacity = from;
+  return fades.map((step) => {
+    const started = { ...step, at, from: opacity };
+    at += Math.max(step.ms, NEXT_FRAME_MS);
+    opacity = step.to;
+    return started;
+  });
+}
+var turnBackSteps = (now, space, height, opacity, titleOpensMs) => timed(now, opacity, turnBackFades(height, space ? spaceNow(space, now) : { x: height, v: 0 }, opacity, titleOpensMs));
+function stepsBackFromLeave(now, glide, space, steps, height) {
+  const shutAt = glide?.shutAt ?? null;
+  const isShutting = shutAt !== null && now > shutAt;
+  const spaceAt = isShutting ? { x: 0, v: 0 } : space ? spaceNow(space, now) : { x: height, v: 0 };
+  return timed(now, steps ? opacityAt(steps, now) : 1, faintWhileGrowingFades(height, spaceAt));
+}
+function closingShownOf(track, heldUntil, now) {
+  if (heldUntil <= track.since)
+    return 0;
+  return 1 - easeOut(Math.min(1, Math.max(0, (now - heldUntil + LEAVE_FADE_MS) / LEAVE_FADE_MS)));
+}
+var faintCloseSteps = (now, steps) => {
+  const opacity = opacityAt(steps, now);
+  return timed(now, opacity, faintCloseFades(opacity));
+};
+function opacityAt(steps, now) {
+  const step = steps.findLast((s) => s.at <= now) ?? steps[0];
+  if (!step)
+    return 0;
+  const share = step.ms > 0 ? Math.min(1, Math.max(0, (now - step.at) / step.ms)) : 1;
+  return step.from + (step.to - step.from) * eased(share, step.isEasedIn);
+}
+function panelShownOf(t, height, now) {
+  if (t.track.state !== "opening")
+    return 1;
+  if (t.panelSteps)
+    return opacityAt(t.panelSteps, now);
+  return easeOut(Math.min(1, Math.max(0, (now - fadeInAt(t, height)) / ENTER_FADE_MS)));
+}
+function closingFormOf(state, block, opened) {
+  const isLeavingMidClose = state === "leaving" && opened !== null && opened !== block;
+  return block.kind === "row" && (state === "closing" || isLeavingMidClose) ? opened : null;
+}
+function panelOf(state, isStart, last, closing, b) {
+  const isLeftPanelShown = last?.swap?.inAt === null && isOpenRow2(last.swap.from) && (state !== "opening" || isBackTo(last.swap, b));
+  const wasPanelFolding = last?.track.state === "opening" || last?.track.state === "closing" && last.opened !== null || isLeftPanelShown;
+  const isFrom = isStart && !wasPanelFolding;
+  if (state === "opening")
+    return isFrom ? 0 : 1;
+  if (closing)
+    return state === "closing" && isFrom ? 1 : 0;
+  return null;
+}
+function panelFadeFromOf(track, last, space, height, drawnAt) {
+  if (track.state !== "opening" || height <= 0)
+    return null;
+  const was = last?.track.state === "opening" && last.track.since === track.since ? last.panelFadeFrom : null;
+  if (was !== null && was !== undefined && was <= drawnAt)
+    return was;
+  return Math.max(track.since + NEXT_FRAME_MS, space.at) + enterDelayMs(height);
+}
+function panelShowsWhole(t, height, contentHeight, now) {
+  if (height <= 0)
+    return false;
+  if (t.track.state === "entering") {
+    const contentFadesAt = (t.glide?.opensAt ?? t.track.since) + NEXT_FRAME_MS + enterDelayMs(contentHeight);
+    return drawsPanel(t.track) && t.glide?.box === "open" && t.glide.isShown && now >= contentFadesAt;
+  }
+  if (t.track.state !== "open" && t.track.state !== "opening")
+    return false;
+  const fadesAt = t.panelSteps ? t.track.since : fadeInAt(t, height);
+  return t.track.state === "open" || now >= fadesAt && !isPanelFaintShort(t, height, now);
+}
+var fadeInAt = (t, height) => t.panelFadeFrom ?? t.track.since + NEXT_FRAME_MS + enterDelayMs(height);
+var isPanelFaint = (t, now) => t.track.state === "opening" && t.panelSteps !== null && now < (t.panelSteps.at(-1)?.at ?? now);
+function isPanelFaintShort(t, height, now) {
+  if (isPanelFaint(t, now))
+    return true;
+  return t.track.state === "opening" && t.panelSteps !== null && isSpaceShort(t, height, now) && opacityAt(t.panelSteps, now) <= FAINT_OPACITY;
+}
+var isSpaceShort = (t, height, now) => t.panelSpace !== null && enterDelayMs(height, spaceNow(t.panelSpace, now)) > 0;
+function closeFadeMs(t, height, now) {
+  const isEasingIn = t.track.state === "opening" && t.panelSteps?.findLast((s) => s.at <= now)?.isEasedIn === true;
+  return isEasingIn && isSpaceShort(t, height, now) ? LEAVE_FADE_MS * panelShownOf(t, height, now) : LEAVE_FADE_MS;
+}
+var addsTitleLine = (opened, b) => b.kind === "row" && b.feedback !== null && !isStatusUnder(b) && !b.isLineWaiting && (isStatusUnder(opened) || opened.feedback?.text !== b.feedback.text);
+var bringsStatusUnder = (was, b) => b.kind === "row" && b.feedback !== null && isStatusUnder(b) && (was?.kind !== "row" || was.feedback?.text !== b.feedback.text);
+var waitsForTitle = (steps) => steps?.[0]?.isEasedIn === true && steps.length > 1;
+function panelPressOf(track, last, closing, b, under, now, isInput, isShown) {
+  if (!isInput)
+    return null;
+  if (track.state === "closing")
+    return track.since === now && isShown && closing && addsTitleLine(closing, b) ? "close" : null;
+  const isUnderNew = under?.since === now && under.isInput && bringsStatusUnder(last?.block, b);
+  const isTurnedBack = last?.track.state === "closing";
+  const isHeldForTitle = last?.swap === null && waitsForTitle(last.panelSteps);
+  return track.state === "opening" && isUnderNew && !isShown && !isTurnedBack && !isHeldForTitle && last?.isPanelPressed !== true ? "open" : null;
+}
+function pressedSteps(now, press, heldUntil, track, height) {
+  const outAt = now + NEXT_FRAME_MS;
+  if (press === "close")
+    return [
+      { at: now, from: 1, to: FAINT_OPACITY, ms: 0 },
+      { at: outAt, from: FAINT_OPACITY, to: 0, ms: Math.max(0, heldUntil - outAt) }
+    ];
+  const delay = height === undefined ? HEIGHT_SETTLE_MS - ENTER_FADE_MS : enterDelayMs(height);
+  const fadeAt = Math.max(outAt, track.since + NEXT_FRAME_MS + delay);
+  const openAt = track.since + moveMs(track);
+  return [
+    { at: now, from: 0, to: FAINT_OPACITY, ms: 0 },
+    { at: fadeAt, from: FAINT_OPACITY, to: 1, ms: Math.max(0, Math.min(ENTER_FADE_MS, openAt - fadeAt)) }
+  ];
+}
+function fadeWithUnder(steps, track, underAt, now) {
+  const fade = steps?.at(-1);
+  if (!steps || !fade || track.state !== "opening" || underAt === null || fade.at <= now)
+    return steps;
+  const at = Math.min(underAt, track.since + moveMs(track) - ENTER_FADE_MS);
+  if (at <= fade.at)
+    return steps;
+  return [...steps.slice(0, -1), { ...fade, at, ms: ENTER_FADE_MS }];
+}
+var pressedCloseSteps = (now, shown) => shown <= FAINT_OPACITY ? timed(now, 0, [{ to: 0, ms: 0 }]) : timed(now, shown, [{ to: 0, ms: LEAVE_FADE_MS }]);
+function stepPanel(track, last, now, height, press, heldUntil, underAt = null, isShown = true, titleFadesAt = now) {
+  const isStart = track.since === now;
+  const lastSteps = last?.panelSteps ?? null;
+  const none = { steps: null, isPressed: false };
+  const isLeavingWhileOpening = isStart && track.state === "leaving" && last?.track.state === "opening";
+  if (isLeavingWhileOpening && last) {
+    const shown = panelShownOf(last, height ?? 0, now);
+    return { steps: timed(now, shown, [{ to: shown, ms: 0 }]), isPressed: false };
+  }
+  if (track.state === "leaving")
+    return isStart ? none : { steps: lastSteps, isPressed: false };
+  const isClosingUnshown = isStart && track.state === "closing" && last?.track.state === "entering" && !isShown;
+  if (isClosingUnshown)
+    return { steps: timed(now, 0, [{ to: 0, ms: 0 }]), isPressed: false };
+  if (track.state !== "opening" && track.state !== "closing")
+    return none;
+  if (press)
+    return { steps: pressedSteps(now, press, heldUntil, track, height), isPressed: true };
+  const isListedAgain = isStart && track.state === "opening" && last?.track.state === "leaving" && last.opened !== null;
+  if (isListedAgain)
+    return { steps: stepsBackFromLeave(now, last.glide, last.panelSpace, lastSteps, height ?? 0), isPressed: false };
+  if (isStart && track.state === "opening" && last?.track.state === "closing" && last.opened !== null) {
+    const from = lastSteps ? opacityAt(lastSteps, now) : closingShownOf(last.track, last.panelHeldUntil, now);
+    return { steps: turnBackSteps(now, last.panelSpace, height ?? 0, from, titleFadesAt - now), isPressed: false };
+  }
+  if (isStart && track.state === "closing" && last && isPanelFaintShort(last, height ?? 0, now) && lastSteps) {
+    const steps = last.isPanelPressed ? timed(now, 0, [{ to: 0, ms: 0 }]) : faintCloseSteps(now, lastSteps);
+    return { steps, isPressed: false };
+  }
+  const isClosingWhileFadingIn = isStart && track.state === "closing" && last?.track.state === "opening" && isShown;
+  if (isClosingWhileFadingIn && last) {
+    const shown = panelShownOf(last, height ?? 0, now);
+    return { steps: timed(now, shown, [{ to: 0, ms: closeFadeMs(last, height ?? 0, now) }]), isPressed: false };
+  }
+  const isPressed = last?.isPanelPressed ?? false;
+  const isPressedOpenClosing = isPressed && last?.track.state === "opening" && track.state === "closing";
+  if (isPressedOpenClosing && lastSteps)
+    return { steps: pressedCloseSteps(now, opacityAt(lastSteps, now)), isPressed: false };
+  const isTurnedBack = last?.track.state !== track.state && !isPressed;
+  if (isStart || isTurnedBack)
+    return none;
+  return { steps: isPressed ? fadeWithUnder(lastSteps, track, underAt, now) : lastSteps, isPressed };
+}
+
+// src/form-swap.ts
+var faintFrom = (s) => s.isFaint && s.inAt !== null ? s.inAt + NEXT_FRAME_MS : Infinity;
+var waitShownOf = (s, now) => now >= faintFrom(s) ? FAINT_OPACITY : WAIT_OPACITY;
+function linesShownOf(s, now) {
+  const isFaintBy = (at) => at >= faintFrom(s);
+  if (s.inWait === null)
+    return isFaintBy(now) ? FAINT_OPACITY : 0;
+  const waited = isFaintBy(s.inWait.from + s.inWait.ms) ? FAINT_OPACITY : 0;
+  if (s.inWait.isPressed)
+    return 1;
+  return waited + (1 - waited) * easeOut(Math.min(1, Math.max(0, (now - s.inWait.from - s.inWait.ms) / ENTER_FADE_MS)));
+}
+var swapEndsAt = (s) => s.inWait === null ? Infinity : s.inWait.from + s.inWait.ms + ENTER_FADE_MS;
+var MEASURE_WAIT_MS = 100;
+var shownAgeOf = (r) => r.isAgeHidden ? null : r.age;
+var isAgeChanged = (a, b) => shownAgeOf(a) !== shownAgeOf(b) || a.source !== b.source;
+var keepsResult = (was, b) => was.settled !== null && !isAnswerLine(was) && was.feedback === null && !isOpenRow2(b) && b.feedback?.text === was.settled.label;
+function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false, isInput = false) {
+  if (b.kind !== "row" || was?.kind !== "row")
+    return null;
+  const live = last !== null && now < swapEndsAt(last) ? last : null;
+  const isSettled = isSettledRow(b);
+  const isFormKept = isSettled === (live ? live.isSettled : isSettledRow(was));
+  const isRewrite = isFormKept && live?.inAt !== null && isRewritten2(was, b);
+  if (isFormKept && !isRewrite)
+    return live;
+  if (live === null && keepsResult(was, b))
+    return null;
+  if (live?.inAt === null) {
+    if (isBackTo(live, b))
+      return {
+        ...live,
+        isSettled,
+        showsAt: now,
+        inAt: now - NEXT_FRAME_MS,
+        isOpenForm: isOpenRow2(b),
+        inWait: { from: now, ms: 0, titleMs: 0 },
+        isBack: true
+      };
+    return {
+      ...live,
+      isSettled,
+      isMarkFaded: live.isMarkFaded || live.from.mark === null !== (b.mark === null),
+      isAgeSwapped: live.isAgeSwapped || isAgeChanged(live.from, b),
+      isTitleSwapped: isAnswerLine(live.from) !== isAnswerLine(b),
+      isFaint: live.isFaint || isInput
+    };
+  }
+  const isMarkFaded = was.mark === null !== (b.mark === null);
+  const isAgeSwapped = isAgeChanged(was, b);
+  const isTitleSwapped = isAnswerLine(was) !== isAnswerLine(b);
+  const fromShown = live === null ? 1 : linesShownOf(live, now);
+  const showsAt = now + NEXT_FRAME_MS + leaveFaintMs(fromShown);
+  const swap = {
+    from: was,
+    isSettled,
+    isMarkFaded,
+    isAgeSwapped,
+    isTitleSwapped,
+    since: now,
+    showsAt,
+    leftAt: null,
+    inAt: null,
+    isOpenForm: false,
+    fromShown,
+    panelShown,
+    isUnderAtRest,
+    isFaint: isInput
+  };
+  return { ...swap, restIn: undefined, inWait: null };
+}
+var isTurnedBackOpen = (s) => s?.isBack === true && !s.isSettled;
+var isBackWhole = (s) => isTurnedBackOpen(s) && s !== null && s.panelShown >= 1;
+function closeAfterTurnBack(track, last, now) {
+  const isClockKept = track?.state === "closing" && last?.track.state === "opening" && track.since === last.track.since;
+  const isShownWhole = isBackWhole(last?.swap ?? null);
+  return track && isClockKept && isShownWhole ? { state: "closing", since: now, hasOpenForm: track.hasOpenForm } : track;
+}
+var leaveSwap = (s, now) => s !== null && s.inAt === null && s.leftAt === null && now > s.since ? { ...s, leftAt: now, showsAt: now + leaveFaintMs(s.fromShown) } : s;
+function takeSwap(s, drawn, now, rest) {
+  const isTaken = s !== null && s.inAt === null && now >= s.showsAt && isSettledRow(drawn) === s.isSettled;
+  return isTaken ? { ...s, inAt: now, restIn: rest, isOpenForm: drawn.kind === "row" && isOpenRow2(drawn) } : s;
+}
+function isFormMeasured(s, rest, now) {
+  if (s.inAt === null || now <= s.inAt)
+    return false;
+  const isNewHeight = rest === undefined || s.restIn === undefined ? rest !== s.restIn : Math.abs(rest - s.restIn) > HEIGHT_SPRING.epsilon;
+  return isNewHeight || now >= s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS;
+}
+var isReopenUnmeasured = (s, rest, now) => s !== null && !s.isSettled && s.isBack !== true && s.inWait === null && !isFormMeasured(s, rest, now);
+function waitSwap(s, space, rest, now, titleMs) {
+  if (s === null || s.inWait !== null || !isFormMeasured(s, rest, now))
+    return s;
+  return { ...s, inWait: { from: now, ms: Math.max(titleMs, enterDelayMs(space.to, spaceNow(space, now))), titleMs } };
+}
+function pressSwap(s, isPressed, now) {
+  const isWaiting = s !== null && s.inAt !== null && s.inAt < now && (s.inWait === null || now < s.inWait.from + s.inWait.ms);
+  return isPressed && isWaiting ? { ...s, inWait: { from: now, ms: 0, titleMs: 0, isPressed: true } } : s;
+}
+var swapHoldsUntil = (s, now) => s === null ? 0 : (s.inAt ?? Math.max(s.showsAt, now)) + NEXT_FRAME_MS;
+var swapWaitsUntil = (s) => s?.inAt === null ? s.showsAt + NEXT_FRAME_MS : 0;
+var WAIT_OPACITY = 0.001;
+function swapMotion(s, now) {
+  if (s === null)
+    return null;
+  const { from, isMarkFaded, isAgeSwapped, isTitleSwapped } = s;
+  if (s.inAt === null) {
+    const panel = s.panelShown < 1 ? s.panelShown : null;
+    const leaving = { opacity: now === s.since ? s.fromShown : 0, fadeMs: LEAVE_FADE_MS };
+    return {
+      from,
+      isMarkFaded,
+      isAgeSwapped,
+      isTitleSwapped,
+      ...leaving,
+      title: leaving,
+      panel,
+      isUnderAtRest: s.isUnderAtRest,
+      isWaiting: false
+    };
+  }
+  const isWaitingFor = (ms) => s.inWait === null || now < s.inWait.from + ms;
+  const isWaiting = isWaitingFor(s.inWait?.ms ?? 0);
+  const isFaint = now >= faintFrom(s);
+  const shown = (waits) => ({
+    opacity: waits ? waitShownOf(s, now) : 1,
+    fadeMs: s.inWait?.isPressed ? 0 : waits ? isFaint ? FAINT_FADE_MS : 0 : ENTER_FADE_MS
+  });
+  return {
+    from: null,
+    isMarkFaded,
+    isAgeSwapped,
+    isTitleSwapped,
+    ...shown(isWaiting),
+    title: shown(isWaitingFor(s.inWait?.titleMs ?? 0)),
+    panel: null,
+    isUnderAtRest: false,
+    isWaiting
+  };
+}
+var swapTimes = (s) => s === null ? [] : [
+  s.since + NEXT_FRAME_MS,
+  s.showsAt,
+  ...s.inAt === null ? [] : [s.inAt + NEXT_FRAME_MS, s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS],
+  ...s.inWait === null ? [] : [s.inWait.from + s.inWait.titleMs, s.inWait.from + s.inWait.ms, swapEndsAt(s)]
+];
+function swapPanelSteps(track, swap, now) {
+  const isOpen = track.state === "opening" || track.state === "open";
+  if (!isOpen || swap === null || swap.isSettled)
+    return null;
+  if (isBackWhole(swap))
+    return { steps: timed(now, 1, [{ to: 1, ms: 0 }]), isWithLines: true };
+  if (swap.isBack === true)
+    return null;
+  if (swap.inAt === null || !swap.isOpenForm || swap.inWait?.isPressed === true)
+    return null;
+  const wait = swap.inWait;
+  const faintAt = faintFrom(swap);
+  const isFaint = faintAt < (wait === null ? Infinity : wait.from + wait.ms);
+  const waited = isFaint ? FAINT_OPACITY : 0;
+  const held = [
+    { at: swap.inAt, from: 0, to: 0, ms: 0 },
+    ...isFaint ? [{ at: faintAt, from: 0, to: FAINT_OPACITY, ms: FAINT_FADE_MS }] : []
+  ];
+  const steps = wait === null ? held : [...held, { at: wait.from + wait.ms, from: waited, to: 1, ms: ENTER_FADE_MS }];
+  return { steps, isWithLines: true };
+}
+
 // src/row-lock.ts
 var UNDOES = new Set(["undo", "pr-undo"]);
 var isUndo = ({ does }) => does.is === "press" && UNDOES.has(does.press.action);
-var isLockable = (button) => button.does.is === "send" || button.does.is === "press" && button.does.kind !== "local" && !isUndo(button);
-var asksOf = (row) => ({
-  title: row.title,
-  answers: new Map(row.buttons.flatMap(({ hotkey, does }) => hotkey !== null && does.is === "press" && does.press.action === "answer" ? [[hotkey, does.press.option]] : []))
-});
-var isSameAsk = (was, now) => was.title === now.title && [...now.answers].every(([key, answer]) => (was.answers.get(key) ?? answer) === answer);
+var isLockable = (button) => button.does.is === "send" || button.does.is === "press" && button.does.kind !== "local" && !isUndo(button) || button.does.is === "view" && ("putOff" in button.does.change);
+function rewriteShownAt(swap, asks) {
+  if (swap === null || swap.from.settled !== null || !isOpenRow2(swap.from))
+    return 0;
+  if (isSameAsk(asksOf(swap.from), asks))
+    return 0;
+  const endsAt = swapEndsAt(swap);
+  return endsAt === Infinity ? swap.showsAt + ENTER_FADE_MS : endsAt;
+}
 function rowLockOf(last, blocks, { rows }, movedAt, now) {
   const row = blocks.find((b) => b.kind === "row" && isOpenRow2(b) && b.settled === null);
   if (row === undefined)
     return null;
   const asks = asksOf(row);
   const buttonIds = new Set([...row.buttons, ...row.field?.buttons ?? []].filter(isLockable).map((b) => b.id));
+  const tracked = rows.get(row.id);
+  const shownAt = rewriteShownAt(tracked?.swap ?? null, asks);
   if (last?.rowId === row.id && isSameAsk(last.asks, asks))
-    return { ...last, asks, buttonIds };
-  const track = rows.get(row.id)?.track;
+    return { ...last, asks, buttonIds, until: Math.max(last.until, shownAt) };
+  const track = tracked?.track;
   const opensAt = track && isMoving(track.state) ? track.since + moveMs(track) : now;
-  const isNextRow = last !== null && last.rowId !== row.id;
-  const guardedFrom = isNextRow ? now : movedAt;
-  return { rowId: row.id, asks, buttonIds, until: Math.max(opensAt, guardedFrom + PRESS_GUARD_MS) };
+  const guardedFrom = last !== null ? now : movedAt;
+  return { rowId: row.id, asks, buttonIds, until: Math.max(opensAt, shownAt, guardedFrom + PRESS_GUARD_MS) };
 }
 
 class ClickStart {
@@ -20417,7 +20996,7 @@ var sideReach = (first) => ({
   left: CONTROL_REACH_PT + (first.emphasis === "quiet" ? TEXT_PILL_PAD_X_PT : 0),
   right: CONTROL_REACH_PT
 });
-var LOCKED_OPACITY = 0.45;
+var LOCKED_OPACITY = 0.7;
 function litId({ does }) {
   if (does.is !== "press")
     return `lit ${does.is}`;
@@ -20495,12 +21074,11 @@ function timeLeftEl(id, left, runsOutAt, now, t, buttonW) {
 }
 
 // src/paint-parts.ts
-function buttonEl(planned, p, isInert = false, canWrap = false, under, room) {
+function buttonEl(planned, p, isInert = false, canWrap = false, under) {
   const { t } = p;
   const drawnAt = p.drawnAt();
   const isTimeOver = planned.runsOutAt !== undefined && !planned.isOut && planned.runsOutAt <= drawnAt;
   const b = isTimeOver ? { ...planned, isSpent: true } : planned;
-  const label = shownLabel(b, p, room);
   const isPill = b.emphasis !== "quiet";
   const runsOutAt = b.runsOutAt;
   const left = b.isSpent ? undefined : p.timeLeft.get(b.id);
@@ -20508,7 +21086,7 @@ function buttonEl(planned, p, isInert = false, canWrap = false, under, room) {
   const labelColor = b.isOut ? waitingOf(t, under ?? selectedFillOf(t), left !== undefined) : b.emphasis === "primary" ? t.solid_foreground : isPill ? t.foreground : quietLabelOf(t, under);
   const box = h_flex3().id(`button ${b.id}`);
   const sized = isWrapping ? box.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y) : b.labelEnd === undefined ? box.flex_none().h(BUTTON_H) : box.flex_shrink_1().min_w(0).h(BUTTON_H);
-  const base = sized.items_center().font_weight(BUTTON_LABEL.weight).when(isPill, (e) => e.justify_center()).when(!b.isSpent, (e) => e.accessibility_label(b.label)).when(runsOutAt !== undefined, (e) => b.isSpent ? e.relative() : e.relative().on_size_change(p.sizeReport(timedWidthKey(b.id), true))).when(left !== undefined, (e) => left ? e.child(timeLeftEl(b.id, left, runsOutAt ?? 0, p.now, t, p.heights.widthOf(timedWidthKey(b.id)))) : e).child(isWrapping ? div5().min_w(0).whitespace_normal().child(label) : labelEl({ ...b, label })).when(b.isOpening === true, (e) => e.gap(SMALL_GAP).child(terminalArrowEl(labelColor)));
+  const base = sized.items_center().font_weight(BUTTON_LABEL.weight).when(isPill, (e) => e.justify_center()).when(!b.isSpent, (e) => e.accessibility_label(b.label)).when(runsOutAt !== undefined, (e) => b.isSpent ? e.relative() : e.relative().on_size_change(p.sizeReport(timedWidthKey(b.id), true))).when(left !== undefined, (e) => left ? e.child(timeLeftEl(b.id, left, runsOutAt ?? 0, p.now, t, p.heights.widthOf(timedWidthKey(b.id)))) : e).child(isWrapping ? div5().min_w(0).whitespace_normal().when(!isPill && b.isOpening === true, (e) => e.underline()).child(b.label) : labelEl(b)).when(b.isOpening === true, (e) => e.gap(SMALL_GAP).child(terminalArrowEl(labelColor)));
   const shaped = !isPill ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(FILL_RADIUS) : base.px(BUTTON_PAD_X).rounded(BUTTON_H / 2).border_1();
   const fadesFrom = { fades: p.fades, now: isTimeOver ? Math.max(p.now, drawnAt) : p.now };
   const timedEl = (el, opacity, duration) => runsOutAt === undefined ? el.opacity(opacity) : fadeEl(el, `timed ${b.id}`, opacity, { duration, isStopped: isInert }, fadesFrom);
@@ -20535,16 +21113,6 @@ var lineEndButtonEls = (buttons, p, isInert, fillPad) => buttons.map((b, i) => {
   const isBesidePill = before !== undefined && before.emphasis !== "quiet";
   return isLastQuiet ? el.px(fillPad).ml(isBesidePill ? 0 : -fillPad).mr(-fillPad) : el;
 });
-var markedKey = (b) => `marked ${b.id} ${b.label}`;
-var markedLabelEls = (buttons, p) => buttons.flatMap((b) => b.unmarkedLabel === undefined ? [] : [
-  h_flex3().id(markedKey(b)).absolute().top(0).left(0).opacity(0).h(0).whitespace_nowrap().font_weight(BUTTON_LABEL.weight).px(BUTTON_PAD_X).border_1().child(b.label).on_size_change(p.sizeReport(markedKey(b), true))
-]);
-function shownLabel(b, p, room) {
-  if (b.unmarkedLabel === undefined || room === undefined)
-    return b.label;
-  const width = p.heights.widthOf(markedKey(b));
-  return actionLabel({ label: b.unmarkedLabel, isPrimary: true, isOut: b.isOut }, () => width !== undefined && width <= room);
-}
 function labelEl(b) {
   if (b.labels)
     return v_flex2().items_center().child(b.label).children(b.labels.filter((l) => l !== b.label).map((l) => div5().invisible().h(0).child(l)));
@@ -20563,7 +21131,6 @@ var buttonsEl = (buttons, p, indent, isInert = false, above = CONTROL_GAP, shown
   const others = buttons.filter((b) => !b.isFollowUp);
   const lastPill = others.findLastIndex((b) => b.emphasis !== "quiet");
   const upToLastPill = others.slice(0, lastPill + 1);
-  const recommended = others.filter((b) => b.unmarkedLabel !== undefined);
   const room = width === undefined ? undefined : Math.max(0, width - indent);
   const quietCount = others.length - upToLastPill.length;
   const isGroupOneButton = quietCount + followUps.length === 1;
@@ -20575,13 +21142,13 @@ var buttonsEl = (buttons, p, indent, isInert = false, above = CONTROL_GAP, shown
   const firstLines = others.slice(0, upToLastPill.length + besidePill);
   const quietAtEnd = others.slice(firstLines.length);
   const otherEl = (b) => {
-    const el = buttonEl(b, p, inertOf(b), true, undefined, room).when(areWidthsRead, (e) => e.on_size_change(p.sizeReport(buttonWidthKey(b), true)));
+    const el = buttonEl(b, p, inertOf(b), true).when(room !== undefined && !isAnyTimed, (e) => e.on_size_change(p.sizeReport(buttonWidthKey(b), true)));
     return buttonGuardEl(el, b, p, inertOf(b), b.runsOutAt === undefined);
   };
   const firstLinesEl = (b) => shown(b, otherEl(b).pb(CONTROL_GAP).mb(0));
   const followUpEl = (b) => shown(b, buttonGuardEl(buttonEl(b, p, inertOf(b)), b, p, inertOf(b), false, 0));
   const followUpsEl = h_flex3().relative().flex_wrap().items_center().gap_x(CONTROL_GAP).gap_y(INSIDE_GAP).children(followUps.map(followUpEl)).children(edgeGuardEls(followUps, p, followUps.every(inertOf)));
-  return h_flex3().flex_wrap().items_start().gap_x(CONTROL_GAP).pt(above).pl(indent).mb((endGap ?? 0) - CONTROL_GAP).when(recommended.length > 0, (e) => e.relative().children(markedLabelEls(recommended, p))).children(firstLines.map(firstLinesEl)).when(quietAtEnd.length + followUps.length > 0, (e) => e.child(h_flex3().flex_wrap().items_start().min_w(0).gap(CONTROL_GAP).pb(endGap === undefined ? CONTROL_GAP : 0).children(quietAtEnd.map((b) => shown(b, otherEl(b)))).when(followUps.length > 0, (x) => x.child(followUpsEl))));
+  return h_flex3().flex_wrap().items_start().gap_x(CONTROL_GAP).pt(above).pl(indent).mb((endGap ?? 0) - CONTROL_GAP).children(firstLines.map(firstLinesEl)).when(quietAtEnd.length + followUps.length > 0, (e) => e.child(h_flex3().flex_wrap().items_start().min_w(0).gap(CONTROL_GAP).pb(endGap === undefined ? CONTROL_GAP : 0).children(quietAtEnd.map((b) => shown(b, otherEl(b)))).when(followUps.length > 0, (x) => x.child(followUpsEl))));
 };
 var isCheckbox = (m) => m?.text === TASK_MARK.mark;
 function markGlyphEl(m, t, tint = null) {
@@ -20825,12 +21392,6 @@ function countFade(shown, left, now) {
   return { count, opacity: 1, duration: isBack ? ENTER_FADE_MS : 0 };
 }
 
-// src/panel-space.ts
-var spaceNow = (s, now) => aimNow(s, now);
-var isGrowingFrom = (rest, space) => rest !== null && space.to > rest.to + HEIGHT_SPRING.epsilon;
-var aimSpace = (last, to, now) => reAimSpring(last, to, now);
-var spaceFadesAt = (space) => space.at + Math.max(NEXT_FRAME_MS, enterDelayMs(space.to, space.from));
-
 // src/field-wait.ts
 var MAX_WAIT_MS = HEIGHT_SETTLE_MS - ENTER_FADE_MS;
 function stepFieldWait(last, b, space, now) {
@@ -20862,350 +21423,16 @@ function fieldOpening(w, now) {
 }
 var fieldTimes = (w) => w === null || w.goneShown !== null ? [] : [w.since + NEXT_FRAME_MS, w.since + (w.waitMs ?? MAX_WAIT_MS) + ENTER_FADE_MS, w.since + MAX_WAIT_MS];
 
-// src/form-back.ts
-var panelLinesOf = (r) => JSON.stringify([
-  r.body.map((l) => [l.part, l.lead, l.text, l.optionIds]),
-  r.buttons.map((b) => [b.id, b.label]),
-  r.field !== null,
-  r.warning ?? null,
-  r.connector ?? null,
-  r.sideBySide ?? null
-]);
-var isBackTo = (s, b) => s?.inAt === null && b.kind === "row" && isSettledRow(s.from) === isSettledRow(b) && s.from.settled?.label === b.settled?.label && isOpenRow2(s.from) === isOpenRow2(b) && (!isOpenRow2(b) || panelLinesOf(s.from) === panelLinesOf(b));
-
-// src/panel-steps.ts
-function timed(now, from, fades) {
-  let at = now;
-  let opacity = from;
-  return fades.map((step) => {
-    const started = { ...step, at, from: opacity };
-    at += Math.max(step.ms, NEXT_FRAME_MS);
-    opacity = step.to;
-    return started;
-  });
-}
-var turnBackSteps = (now, space, height, opacity, titleOpensMs) => timed(now, opacity, turnBackFades(height, space ? spaceNow(space, now) : { x: height, v: 0 }, opacity, titleOpensMs));
-function stepsBackFromLeave(now, glide, space, steps, height) {
-  const shutAt = glide?.shutAt ?? null;
-  const isShutting = shutAt !== null && now > shutAt;
-  const spaceAt = isShutting ? { x: 0, v: 0 } : space ? spaceNow(space, now) : { x: height, v: 0 };
-  return timed(now, steps ? opacityAt(steps, now) : 1, faintWhileGrowingFades(height, spaceAt));
-}
-function closingShownOf(track, heldUntil, now) {
-  if (heldUntil <= track.since)
-    return 0;
-  return 1 - easeOut(Math.min(1, Math.max(0, (now - heldUntil + LEAVE_FADE_MS) / LEAVE_FADE_MS)));
-}
-var faintCloseSteps = (now, steps) => {
-  const opacity = opacityAt(steps, now);
-  return timed(now, opacity, faintCloseFades(opacity));
-};
-function opacityAt(steps, now) {
-  const step = steps.findLast((s) => s.at <= now) ?? steps[0];
-  if (!step)
-    return 0;
-  const share = step.ms > 0 ? Math.min(1, Math.max(0, (now - step.at) / step.ms)) : 1;
-  return step.from + (step.to - step.from) * eased(share, step.isEasedIn);
-}
-function panelShownOf(t, height, now) {
-  if (t.track.state !== "opening")
-    return 1;
-  if (t.panelSteps)
-    return opacityAt(t.panelSteps, now);
-  return easeOut(Math.min(1, Math.max(0, (now - fadeInAt(t, height)) / ENTER_FADE_MS)));
-}
-function closingFormOf(state, block, opened) {
-  const isLeavingMidClose = state === "leaving" && opened !== null && opened !== block;
-  return block.kind === "row" && (state === "closing" || isLeavingMidClose) ? opened : null;
-}
-function panelOf(state, isStart, last, closing, b) {
-  const isLeftPanelShown = last?.swap?.inAt === null && isOpenRow2(last.swap.from) && (state !== "opening" || isBackTo(last.swap, b));
-  const wasPanelFolding = last?.track.state === "opening" || last?.track.state === "closing" && last.opened !== null || isLeftPanelShown;
-  const isFrom = isStart && !wasPanelFolding;
-  if (state === "opening")
-    return isFrom ? 0 : 1;
-  if (closing)
-    return state === "closing" && isFrom ? 1 : 0;
-  return null;
-}
-function panelFadeFromOf(track, last, space, height, drawnAt) {
-  if (track.state !== "opening" || height <= 0)
-    return null;
-  const was = last?.track.state === "opening" && last.track.since === track.since ? last.panelFadeFrom : null;
-  if (was !== null && was !== undefined && was <= drawnAt)
-    return was;
-  return Math.max(track.since + NEXT_FRAME_MS, space.at) + enterDelayMs(height);
-}
-function panelShowsWhole(t, height, contentHeight, now) {
-  if (height <= 0)
-    return false;
-  if (t.track.state === "entering") {
-    const contentFadesAt = (t.glide?.opensAt ?? t.track.since) + NEXT_FRAME_MS + enterDelayMs(contentHeight);
-    return drawsPanel(t.track) && t.glide?.box === "open" && t.glide.isShown && now >= contentFadesAt;
-  }
-  if (t.track.state !== "open" && t.track.state !== "opening")
-    return false;
-  const fadesAt = t.panelSteps ? t.track.since : fadeInAt(t, height);
-  return t.track.state === "open" || now >= fadesAt && !isPanelFaintShort(t, height, now);
-}
-var fadeInAt = (t, height) => t.panelFadeFrom ?? t.track.since + NEXT_FRAME_MS + enterDelayMs(height);
-var isPanelFaint = (t, now) => t.track.state === "opening" && t.panelSteps !== null && now < (t.panelSteps.at(-1)?.at ?? now);
-function isPanelFaintShort(t, height, now) {
-  if (isPanelFaint(t, now))
-    return true;
-  return t.track.state === "opening" && t.panelSteps !== null && isSpaceShort(t, height, now) && opacityAt(t.panelSteps, now) <= FAINT_OPACITY;
-}
-var isSpaceShort = (t, height, now) => t.panelSpace !== null && enterDelayMs(height, spaceNow(t.panelSpace, now)) > 0;
-function closeFadeMs(t, height, now) {
-  const isEasingIn = t.track.state === "opening" && t.panelSteps?.findLast((s) => s.at <= now)?.isEasedIn === true;
-  return isEasingIn && isSpaceShort(t, height, now) ? LEAVE_FADE_MS * panelShownOf(t, height, now) : LEAVE_FADE_MS;
-}
-var addsTitleLine = (opened, b) => b.kind === "row" && b.feedback !== null && !isStatusUnder(b) && !b.isLineWaiting && (isStatusUnder(opened) || opened.feedback?.text !== b.feedback.text);
-var bringsStatusUnder = (was, b) => b.kind === "row" && b.feedback !== null && isStatusUnder(b) && (was?.kind !== "row" || was.feedback?.text !== b.feedback.text);
-var waitsForTitle = (steps) => steps?.[0]?.isEasedIn === true && steps.length > 1;
-function panelPressOf(track, last, closing, b, under, now, isInput, isShown) {
-  if (!isInput)
-    return null;
-  if (track.state === "closing")
-    return track.since === now && isShown && closing && addsTitleLine(closing, b) ? "close" : null;
-  const isUnderNew = under?.since === now && under.isInput && bringsStatusUnder(last?.block, b);
-  const isTurnedBack = last?.track.state === "closing";
-  const isHeldForTitle = last?.swap === null && waitsForTitle(last.panelSteps);
-  return track.state === "opening" && isUnderNew && !isShown && !isTurnedBack && !isHeldForTitle && last?.isPanelPressed !== true ? "open" : null;
-}
-function pressedSteps(now, press, heldUntil, track, height) {
-  const outAt = now + NEXT_FRAME_MS;
-  if (press === "close")
-    return [
-      { at: now, from: 1, to: FAINT_OPACITY, ms: 0 },
-      { at: outAt, from: FAINT_OPACITY, to: 0, ms: Math.max(0, heldUntil - outAt) }
-    ];
-  const delay = height === undefined ? HEIGHT_SETTLE_MS - ENTER_FADE_MS : enterDelayMs(height);
-  const fadeAt = Math.max(outAt, track.since + NEXT_FRAME_MS + delay);
-  const openAt = track.since + moveMs(track);
-  return [
-    { at: now, from: 0, to: FAINT_OPACITY, ms: 0 },
-    { at: fadeAt, from: FAINT_OPACITY, to: 1, ms: Math.max(0, Math.min(ENTER_FADE_MS, openAt - fadeAt)) }
-  ];
-}
-function fadeWithUnder(steps, track, underAt, now) {
-  const fade = steps?.at(-1);
-  if (!steps || !fade || track.state !== "opening" || underAt === null || fade.at <= now)
-    return steps;
-  const at = Math.min(underAt, track.since + moveMs(track) - ENTER_FADE_MS);
-  if (at <= fade.at)
-    return steps;
-  return [...steps.slice(0, -1), { ...fade, at, ms: ENTER_FADE_MS }];
-}
-var pressedCloseSteps = (now, shown) => shown <= FAINT_OPACITY ? timed(now, 0, [{ to: 0, ms: 0 }]) : timed(now, shown, [{ to: 0, ms: LEAVE_FADE_MS }]);
-function stepPanel(track, last, now, height, press, heldUntil, underAt = null, isShown = true, titleFadesAt = now) {
-  const isStart = track.since === now;
-  const lastSteps = last?.panelSteps ?? null;
-  const none = { steps: null, isPressed: false };
-  const isLeavingWhileOpening = isStart && track.state === "leaving" && last?.track.state === "opening";
-  if (isLeavingWhileOpening && last) {
-    const shown = panelShownOf(last, height ?? 0, now);
-    return { steps: timed(now, shown, [{ to: shown, ms: 0 }]), isPressed: false };
-  }
-  if (track.state === "leaving")
-    return isStart ? none : { steps: lastSteps, isPressed: false };
-  const isClosingUnshown = isStart && track.state === "closing" && last?.track.state === "entering" && !isShown;
-  if (isClosingUnshown)
-    return { steps: timed(now, 0, [{ to: 0, ms: 0 }]), isPressed: false };
-  if (track.state !== "opening" && track.state !== "closing")
-    return none;
-  if (press)
-    return { steps: pressedSteps(now, press, heldUntil, track, height), isPressed: true };
-  const isListedAgain = isStart && track.state === "opening" && last?.track.state === "leaving" && last.opened !== null;
-  if (isListedAgain)
-    return { steps: stepsBackFromLeave(now, last.glide, last.panelSpace, lastSteps, height ?? 0), isPressed: false };
-  if (isStart && track.state === "opening" && last?.track.state === "closing" && last.opened !== null) {
-    const from = lastSteps ? opacityAt(lastSteps, now) : closingShownOf(last.track, last.panelHeldUntil, now);
-    return { steps: turnBackSteps(now, last.panelSpace, height ?? 0, from, titleFadesAt - now), isPressed: false };
-  }
-  if (isStart && track.state === "closing" && last && isPanelFaintShort(last, height ?? 0, now) && lastSteps) {
-    const steps = last.isPanelPressed ? timed(now, 0, [{ to: 0, ms: 0 }]) : faintCloseSteps(now, lastSteps);
-    return { steps, isPressed: false };
-  }
-  const isClosingWhileFadingIn = isStart && track.state === "closing" && last?.track.state === "opening" && isShown;
-  if (isClosingWhileFadingIn && last) {
-    const shown = panelShownOf(last, height ?? 0, now);
-    return { steps: timed(now, shown, [{ to: 0, ms: closeFadeMs(last, height ?? 0, now) }]), isPressed: false };
-  }
-  const isPressed = last?.isPanelPressed ?? false;
-  const isPressedOpenClosing = isPressed && last?.track.state === "opening" && track.state === "closing";
-  if (isPressedOpenClosing && lastSteps)
-    return { steps: pressedCloseSteps(now, opacityAt(lastSteps, now)), isPressed: false };
-  const isTurnedBack = last?.track.state !== track.state && !isPressed;
-  if (isStart || isTurnedBack)
-    return none;
-  return { steps: isPressed ? fadeWithUnder(lastSteps, track, underAt, now) : lastSteps, isPressed };
-}
-
-// src/form-swap.ts
-var faintFrom = (s) => s.isFaint && s.inAt !== null ? s.inAt + NEXT_FRAME_MS : Infinity;
-var waitShownOf = (s, now) => now >= faintFrom(s) ? FAINT_OPACITY : WAIT_OPACITY;
-function linesShownOf(s, now) {
-  const isFaintBy = (at) => at >= faintFrom(s);
-  if (s.inWait === null)
-    return isFaintBy(now) ? FAINT_OPACITY : 0;
-  const waited = isFaintBy(s.inWait.from + s.inWait.ms) ? FAINT_OPACITY : 0;
-  if (s.inWait.isPressed)
-    return 1;
-  return waited + (1 - waited) * easeOut(Math.min(1, Math.max(0, (now - s.inWait.from - s.inWait.ms) / ENTER_FADE_MS)));
-}
-var endsAt3 = (s) => s.inWait === null ? Infinity : s.inWait.from + s.inWait.ms + ENTER_FADE_MS;
-var MEASURE_WAIT_MS = 100;
-var shownAgeOf = (r) => r.isAgeHidden ? null : r.age;
-var isAgeChanged = (a, b) => shownAgeOf(a) !== shownAgeOf(b) || a.source !== b.source;
-var keepsResult = (was, b) => was.settled !== null && was.feedback === null && !isOpenRow2(b) && b.feedback?.text === was.settled.label;
-function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false, isInput = false) {
-  if (b.kind !== "row" || was?.kind !== "row")
-    return null;
-  const live = last !== null && now < endsAt3(last) ? last : null;
-  const isSettled = isSettledRow(b);
-  if (isSettled === (live ? live.isSettled : isSettledRow(was)))
-    return live;
-  if (live === null && keepsResult(was, b))
-    return null;
-  if (live?.inAt === null) {
-    if (isBackTo(live, b))
-      return {
-        ...live,
-        isSettled,
-        showsAt: now,
-        inAt: now - NEXT_FRAME_MS,
-        isOpenForm: isOpenRow2(b),
-        inWait: { from: now, ms: 0 },
-        isBack: true
-      };
-    return {
-      ...live,
-      isSettled,
-      isMarkFaded: live.isMarkFaded || live.from.mark === null !== (b.mark === null),
-      isAgeSwapped: live.isAgeSwapped || isAgeChanged(live.from, b),
-      isFaint: live.isFaint || isInput
-    };
-  }
-  const isMarkFaded = was.mark === null !== (b.mark === null);
-  const isAgeSwapped = isAgeChanged(was, b);
-  const fromShown = live === null ? 1 : linesShownOf(live, now);
-  const showsAt = now + NEXT_FRAME_MS + leaveFaintMs(fromShown);
-  const swap = {
-    from: was,
-    isSettled,
-    isMarkFaded,
-    isAgeSwapped,
-    since: now,
-    showsAt,
-    leftAt: null,
-    inAt: null,
-    isOpenForm: false,
-    fromShown,
-    panelShown,
-    isUnderAtRest,
-    isFaint: isInput
-  };
-  return { ...swap, restIn: undefined, inWait: null };
-}
-var isTurnedBackOpen = (s) => s?.isBack === true && !s.isSettled;
-var isBackWhole = (s) => isTurnedBackOpen(s) && s !== null && s.panelShown >= 1;
-function closeAfterTurnBack(track, last, now) {
-  const isClockKept = track?.state === "closing" && last?.track.state === "opening" && track.since === last.track.since;
-  const isShownWhole = isBackWhole(last?.swap ?? null);
-  return track && isClockKept && isShownWhole ? { state: "closing", since: now, hasOpenForm: track.hasOpenForm } : track;
-}
-var leaveSwap = (s, now) => s !== null && s.inAt === null && s.leftAt === null && now > s.since ? { ...s, leftAt: now, showsAt: now + leaveFaintMs(s.fromShown) } : s;
-function takeSwap(last, drawn, now, rest) {
-  const s = leaveSwap(last, now);
-  const isTaken = s !== null && s.inAt === null && now >= s.showsAt && isSettledRow(drawn) === s.isSettled;
-  return isTaken ? { ...s, inAt: now, restIn: rest, isOpenForm: drawn.kind === "row" && isOpenRow2(drawn) } : s;
-}
-function waitSwap(s, space, rest, now) {
-  if (s?.inAt === null || s?.inAt === undefined || s.inWait !== null || now <= s.inAt)
-    return s;
-  const isNewHeight = rest === undefined || s.restIn === undefined ? rest !== s.restIn : Math.abs(rest - s.restIn) > HEIGHT_SPRING.epsilon;
-  const isMeasured = isNewHeight || now >= s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS;
-  if (!isMeasured)
-    return s;
-  return { ...s, inWait: { from: now, ms: enterDelayMs(space.to, spaceNow(space, now)) } };
-}
-function pressSwap(s, isPressed, now) {
-  const isWaiting = s !== null && s.inAt !== null && s.inAt < now && (s.inWait === null || now < s.inWait.from + s.inWait.ms);
-  return isPressed && isWaiting ? { ...s, inWait: { from: now, ms: 0, isPressed: true } } : s;
-}
-var swapHoldsUntil = (s, now) => s === null ? 0 : (s.inAt ?? Math.max(s.showsAt, now)) + NEXT_FRAME_MS;
-var swapWaitsUntil = (s) => s?.inAt === null ? s.showsAt + NEXT_FRAME_MS : 0;
-var WAIT_OPACITY = 0.001;
-function swapMotion(s, now) {
-  if (s === null)
-    return null;
-  const { from, isMarkFaded, isAgeSwapped } = s;
-  if (s.inAt === null) {
-    const panel = s.panelShown < 1 ? s.panelShown : null;
-    return {
-      from,
-      isMarkFaded,
-      isAgeSwapped,
-      opacity: now === s.since ? s.fromShown : 0,
-      fadeMs: LEAVE_FADE_MS,
-      panel,
-      isUnderAtRest: s.isUnderAtRest,
-      isWaiting: false
-    };
-  }
-  const isWaiting = s.inWait === null || now < s.inWait.from + s.inWait.ms;
-  const isFaint = now >= faintFrom(s);
-  const fadeMs = s.inWait?.isPressed ? 0 : isWaiting ? isFaint ? FAINT_FADE_MS : 0 : ENTER_FADE_MS;
-  return {
-    from: null,
-    isMarkFaded,
-    isAgeSwapped,
-    opacity: isWaiting ? waitShownOf(s, now) : 1,
-    fadeMs,
-    panel: null,
-    isUnderAtRest: false,
-    isWaiting
-  };
-}
-var swapTimes = (s) => s === null ? [] : [
-  s.since + NEXT_FRAME_MS,
-  s.showsAt,
-  ...s.inAt === null ? [] : [s.inAt + NEXT_FRAME_MS, s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS],
-  ...s.inWait === null ? [] : [s.inWait.from + s.inWait.ms, endsAt3(s)]
-];
-function swapPanelSteps(track, swap, now) {
-  const isOpen = track.state === "opening" || track.state === "open";
-  if (!isOpen || swap === null || swap.isSettled)
-    return null;
-  if (isBackWhole(swap))
-    return { steps: timed(now, 1, [{ to: 1, ms: 0 }]), isWithLines: true };
-  if (swap.isBack === true)
-    return null;
-  if (swap.inAt === null || !swap.isOpenForm || swap.inWait?.isPressed === true)
-    return null;
-  const wait = swap.inWait;
-  const faintAt = faintFrom(swap);
-  const isFaint = faintAt < (wait === null ? Infinity : wait.from + wait.ms);
-  const waited = isFaint ? FAINT_OPACITY : 0;
-  const held = [
-    { at: swap.inAt, from: 0, to: 0, ms: 0 },
-    ...isFaint ? [{ at: faintAt, from: 0, to: FAINT_OPACITY, ms: FAINT_FADE_MS }] : []
-  ];
-  const steps = wait === null ? held : [...held, { at: wait.from + wait.ms, from: waited, to: 1, ms: ENTER_FADE_MS }];
-  return { steps, isWithLines: true };
-}
-
 // src/under-line.ts
 var LEAVE_ENDS_MS = NEXT_FRAME_MS + LEAVE_FADE_MS;
 var restsAfter = (u) => u.waitMs === undefined ? ROW_STATE_MS.entering : u.waitMs + ENTER_FADE_MS;
-var lineOf3 = (b) => {
+var lineOf4 = (b) => {
   if (b.kind === "row")
     return isStatusUnder(b) ? b.feedback : null;
   const feedback = b.kind === "empty" ? b.under?.feedback ?? null : null;
   return feedback && { ...feedback, source: feedback.source ?? null };
 };
-var stepUnder = (last, b, now, isInput = false, height, was, isAnswer = false) => stepLine(last, lineOf3(b), b.kind === "empty" || b.kind === "row" && isOpenRow2(b) && !b.settled && !(was?.kind === "row" && was.settled), now, isInput, (x, y) => statusKindOf(x) === statusKindOf(y) || x.text === y.text, height, isAnswer);
+var stepUnder = (last, b, now, isInput = false, height, was, isAnswer = false) => stepLine(last, lineOf4(b), b.kind === "empty" || b.kind === "row" && isOpenRow2(b) && !b.settled && !(was?.kind === "row" && was.settled), now, isInput, (x, y) => statusKindOf(x) === statusKindOf(y) || x.text === y.text, height, isAnswer);
 function stepRowLabel(last, was, b, now) {
   if (was?.kind !== "row" || b.kind !== "row")
     return null;
@@ -21312,7 +21539,7 @@ var underTimes = (u) => !u ? [] : u.isLeaving ? [u.since + NEXT_FRAME_MS, u.sinc
 var underId = (id) => `status ${id}`;
 
 // src/pr-status.ts
-var lineOf4 = (b) => b.kind === "pr" && (b.status !== null || b.unlisted.length > 0) ? { status: b.status, unlisted: b.unlisted } : null;
+var lineOf5 = (b) => b.kind === "pr" && (b.status !== null || b.unlisted.length > 0) ? { status: b.status, unlisted: b.unlisted } : null;
 function stepPrLine(last, line, b, now, isFirst, isInput, isSameLine, isAnswer = false) {
   if (isFirst)
     return line && { line, since: -Infinity, isLeaving: false, isInput: false };
@@ -21335,7 +21562,7 @@ function stepAdded2(last, buttons, now) {
   const came = has.filter((does) => !had.includes(does));
   return [...still, ...came.map((line) => ({ line, since: now, isLeaving: false, isInput: false }))];
 }
-var stepPrStatus = (last, b, now, isFirst) => stepPrLine(last, lineOf4(b), b, now, isFirst, false, isSameStatus);
+var stepPrStatus = (last, b, now, isFirst) => stepPrLine(last, lineOf5(b), b, now, isFirst, false, isSameStatus);
 function stepPrTail(last, b, now, isFirst, isInput, isAnswer = false) {
   const pr = b.kind === "pr" ? b : null;
   const buttons = pr && pr.buttons.length > 0 ? pr.buttons : null;
@@ -21371,6 +21598,7 @@ var prTailHeight = (b, part, m, p) => lineHeight(prTailId(part, b.id), m?.prTail
 
 // src/title-motion.ts
 var isAbove = (height, low) => height !== undefined && height > low + 0.5;
+var titleGrowsMs = (was, is) => was !== null && is !== null && isAbove(is.height, was.height) ? enterDelayMs(is.height, { x: was.height, v: 0 }) : 0;
 var boxNow = (g, now) => springStep(g.box, g.boxTo, now - g.boxAt);
 function aimed(g, to, now) {
   if (to === g.boxTo && (g.fadesAt !== null || !g.isTaller))
@@ -21794,7 +22022,7 @@ function settledLabelHeight(id, m, p) {
   return p.isAtOnce(settledLabelId(id)) || isFormWaiting ? undefined : measured;
 }
 function settledLabelRise(r, m, p) {
-  if (!r.settled || m?.swap?.from != null)
+  if (!r.settled || isAnswerLine(r) || m?.swap?.from != null)
     return 0;
   const to = settledLabelHeight(r.id, m, p);
   const drawn = p.heights.get(settledLabelBoxId(r.id));
@@ -21874,7 +22102,7 @@ function cutTitle(r, sizes) {
   return { text: `${head}…`, isOneLine: false, isClipped: false, height };
 }
 var hasIcon = (r) => r.kind === "row" && r.icon !== undefined;
-var shortTitleOf = (r, sizes) => hasIcon(r) ? { text: r.title, isOneLine: true, isClipped: false, height: LINE_PT } : cutTitleOf(r, sizes);
+var shortTitleOf = (r, sizes) => hasIcon(r) || isAnswerLine(r) ? { text: r.title, isOneLine: true, isClipped: false, height: LINE_PT } : cutTitleOf(r, sizes);
 function titleRestOf(b, sizes) {
   if (b?.kind !== "row" && b?.kind !== "choice")
     return null;
@@ -21924,7 +22152,7 @@ var titleHeightOf = (r, p) => {
   const measured = p.heights.get(titleId(r.id));
   if (!isTitleOpen(r) && m?.isHeightHeld !== true)
     return p.heights.wasForming ? measured ?? rest : rest;
-  return measured === undefined || rest === undefined ? measured : Math.max(measured, rest);
+  return measured === undefined || rest === undefined || m?.isReopenUnmeasured === true ? measured : Math.max(measured, rest);
 };
 function fitHeight(b, m, p) {
   const id = b.id;
@@ -22571,10 +22799,12 @@ function fitEl(key, p, el, isPaneSized = false) {
 }
 function titleEl(r, p, el) {
   const key = titleId(r.id);
-  const isTitleMoving = (p.motion.get(r.id)?.title ?? null) !== null;
+  const m = p.motion.get(r.id);
+  const isTitleMoving = (m?.title ?? null) !== null;
+  const isSwappedIn = m?.swap?.isTitleSwapped === true && m.swap.from === null;
   const isTakenAtOnce = p.isAtOnce(key) && (isTitleOpen(r) || !isTitleMoving);
   const height = isTakenAtOnce ? undefined : titleHeightOf(r, p);
-  return springBox(`fit ${key}`, height).mx(-TEXT_PILL_PAD_X).px(TEXT_PILL_PAD_X).child(sizeEl(key, p, el));
+  return springBox(`fit ${key}`, height, isSwappedIn).mx(-TEXT_PILL_PAD_X).px(TEXT_PILL_PAD_X).child(sizeEl(key, p, el));
 }
 function contentEl(b, m, p, el, strokes, fade, isSelectionTaken, frame) {
   const id = b.id;
@@ -23329,8 +23559,9 @@ function keyMove(key, tabs, blocks, typing, isHelpShown = false, isBehind = () =
   const pressedOf = (buttons) => buttons.find((b) => b.hotkey === key && !b.isOut);
   const pressed = pressedOf(selected?.buttons ?? []);
   if (selected && pressed) {
-    const isUnseen = isLockable(pressed) && !isBehind(selected.id) && isOutOfView(selected.id, pressed);
-    return isUnseen ? { is: "show-button", button: pressed, rowId: selected.id } : onShown(selected, { is: "press", button: pressed, rowId: selected.id });
+    const shown = pressed.isFolded ? selected.buttons.find((b) => b.id === moreId(selected.id)) : pressed;
+    const isUnseen = isLockable(pressed) && !isBehind(selected.id) && isOutOfView(selected.id, shown ?? pressed);
+    return isUnseen ? { is: "show-button", button: shown ?? pressed, rowId: selected.id } : onShown(selected, { is: "press", button: pressed, rowId: selected.id });
   }
   const line = blocks.find((b) => pressedOf(lineButtons(b)));
   const linePressed = line && !isBehind(line.id) ? pressedOf(lineButtons(line)) : undefined;
@@ -26883,7 +27114,11 @@ function placesAtRest(items, isGoing) {
   });
   return { placed, end: y + END_SPACE };
 }
-var mainButton = ({ buttons }) => buttons.find((b) => b.unmarkedLabel !== undefined) ?? buttons.find((b) => b.isOption) ?? buttons[0];
+function mainButton({ buttons }) {
+  const shown = buttons.filter((b) => !b.isFolded);
+  const answers = shown.filter((b) => b.role === "answer");
+  return answers.find((b) => b.emphasis === "primary") ?? answers[0] ?? shown[0];
+}
 var hasNoCancel = (button) => button?.does.is === "press" && isPrPress(button.does.press) && !isMergePress(button.does.press);
 function buttonSpan(rowId, bottom, id, places) {
   const fromEnd = places.of(rowId, id);
@@ -27613,7 +27848,7 @@ function movedOf(blocks, was) {
 // src/motion-step.ts
 var isFolding = (state) => state === "opening" || state === "closing";
 function stepTrackedBlock(ctx, block, track, last, springId = null) {
-  const { now, isFirst, isInput, isPageForming, isAnswer, isFieldPressed, isHolding, isGliding } = ctx;
+  const { now, isFirst, isInput, isPageForming, isAnswer, isFieldPressed, isHolding, isGliding, isReopening } = ctx;
   const {
     holdsUntil,
     closeHoldsUntil,
@@ -27654,10 +27889,12 @@ function stepTrackedBlock(ctx, block, track, last, springId = null) {
   const wasClosing = last?.track.state === "closing" && last.opened !== null && track.state === "closed";
   const isHeldForLeave = isHolding && track.state === "closing" && track.since >= holdsUntil - HOLD_MS && !isInputMove;
   const rest = heightOf(restId(block.id));
-  const swap = takeSwap(swaps.has(block.id) ? swaps.get(block.id) ?? null : stepSwap(last?.swap ?? null, last?.block, block, now), block, now, rest);
+  const swap = takeSwap(swaps.has(block.id) ? swaps.get(block.id) ?? null : leaveSwap(stepSwap(last?.swap ?? null, last?.block, block, now), now), block, now, rest);
   const swapsSettledForm = swap?.from.settled != null && block.kind === "row" && block.settled !== null;
   const label = swapsSettledForm ? null : stepRowLabel(last?.label ?? null, last?.block, block, now);
-  const closeHeldUntil = closing === null ? 0 : Math.max(isHeldForLeave ? holdsUntil : 0, panelHeldUntil);
+  const holdsPanelStill = isCloseStart || (last?.panelSpace?.to ?? 0) > 0;
+  const isHeldForReopen = isReopening && holdsPanelStill;
+  const closeHeldUntil = closing === null ? 0 : Math.max(isHeldForLeave ? holdsUntil : 0, isHeldForReopen ? now + NEXT_FRAME_MS : 0, panelHeldUntil);
   const heldUntil = Math.max(closeHeldUntil, swapHoldsUntil(swap, now), choiceTitleHeldUntil(last?.block, block, last?.title ?? null, now));
   const isHeld = heldUntil > now;
   const isLeftOut = closing !== null && !isHeld && (!isStart || isFolding(last?.track.state));
@@ -27675,7 +27912,8 @@ function stepTrackedBlock(ctx, block, track, last, springId = null) {
   const isPressedFaint = isPanelPressed && isPanelFaint({ track, panelSteps: stepped }, now);
   const isUnderWithPanel = isPressedFaint && (underAt === null || (stepped?.at(-1)?.at ?? now) >= underAt);
   const underNow = underMotion(under, now);
-  const waited = pressSwap(waitSwap(swap, restSpace, rest, now), isPressedFaint, now);
+  const titleMs = swap?.isTitleSwapped ? titleGrowsMs(titleRestOf(swap.from, sizes), titleRestOf(block, sizes)) : 0;
+  const waited = pressSwap(waitSwap(swap, restSpace, rest, now, titleMs), isPressedFaint, now);
   const swapPanel = isPanelPressed ? null : swapPanelSteps(track, waited, now);
   const panelSteps = swapPanel?.steps ?? stepped;
   const panelStep = panelSteps?.findLast((step) => step.at <= now) ?? null;
@@ -27731,6 +27969,7 @@ function stepTrackedBlock(ctx, block, track, last, springId = null) {
     restFadesAt: spaceFadesAt(restSpace),
     title: titleMotion(title, now),
     isHeightHeld: isHeld,
+    isReopenUnmeasured: isOpen && isReopenUnmeasured(swap, rest, now),
     springId,
     under: underNow && isUnderWithPanel ? { ...underNow, opacity: null } : underNow,
     status: underMotion(status, now),
@@ -27861,8 +28100,9 @@ function* moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES
     const shown = closingFrom ? 0 : old ? panelShownOf(old, heightOf(panelId(b.id)) ?? 0, now) : 1;
     const isUnderAtRest = underMotion(old?.under ?? null, now)?.opacity === null;
     const from = closingFrom ?? old?.block;
-    swaps.set(b.id, stepSwap(old?.swap ?? null, from, b, now, shown, isUnderAtRest, isInputTo(b.id)));
+    swaps.set(b.id, leaveSwap(stepSwap(old?.swap ?? null, from, b, now, shown, isUnderAtRest, isInputTo(b.id)), now));
   }
+  const isReopening = stepping.some((b) => targetOf(b) === "open" && isReopenUnmeasured(swaps.get(b.id) ?? null, heightOf(restId(b.id)), now));
   const closeHoldsUntil = Math.max(0, ...[...swaps.values()].map(swapWaitsUntil), ...stepping.map((b) => {
     const old = was.rows.get(b.id);
     const isStillClosing = old !== undefined && targetOf(b) === "closed";
@@ -27890,6 +28130,7 @@ function* moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES
     isFieldPressed,
     isHolding,
     isGliding,
+    isReopening,
     holdsUntil,
     closeHoldsUntil,
     opensRow,
@@ -28219,7 +28460,7 @@ var sizeReportsOf = (host, memory, zoom) => (key, isWidthDrawn, blockId) => {
 
 // src/paint-blocks.ts
 import { div as div43 } from "gpui-kit";
-import { h_flex as h_flex24, v_flex as v_flex23 } from "gpui-base";
+import { h_flex as h_flex25, v_flex as v_flex24 } from "gpui-base";
 
 // src/paint-empty.ts
 import { div as div21 } from "gpui-kit";
@@ -28601,11 +28842,11 @@ function workEl(b, p, isInert) {
 
 // src/paint-row.ts
 import { div as div39 } from "gpui-kit";
-import { h_flex as h_flex20, v_flex as v_flex19 } from "gpui-base";
+import { h_flex as h_flex21, v_flex as v_flex20 } from "gpui-base";
 
 // src/paint-title-text.ts
 import { div as div29 } from "gpui-kit";
-import { v_flex as v_flex15 } from "gpui-base";
+import { h_flex as h_flex14, v_flex as v_flex15 } from "gpui-base";
 
 // src/paint-panel-fade.ts
 function panelFadeOf(r, m, p) {
@@ -28630,9 +28871,12 @@ function panelFadeEl(r, m, p, el) {
 function titleTextEl(r, p, color) {
   const m = p.motion.get(r.id);
   const g = m?.title ?? null;
-  const text = div29().flex_1().min_w(0).relative().text_color(color).children(titleCopiesOf(r, p.heights).map((c) => copyEl(c.key, c.text, p)));
+  const text = div29().id(`title words ${r.id}`).flex_1().min_w(0).relative().text_color(color).children(titleCopiesOf(r, p.heights).map((c) => copyEl(c.key, c.text, p)));
   const whole = () => div29().child(wrappedTitleOf(r, p.heights));
-  const closed = () => shortTitleEl(shortTitleOf(r, p.heights), r);
+  const closed = () => {
+    const answer = answerLineEl(r, p);
+    return answer ?? shortTitleEl(shortTitleOf(r, p.heights), r);
+  };
   if (g === null)
     return text.child(isTitleOpen(r) ? whole() : closed());
   const lowerId = `lower ${r.id}`;
@@ -28640,7 +28884,8 @@ function titleTextEl(r, p, color) {
   const lower = fadeEl(v_flex15().id(lowerId).pt(g.low), lowerId, fade.opacity, fade, p).child(v_flex15().overflow_hidden().child(div29().mt(-g.low).child(whole())));
   const isLowerShown = fade.opacity > 0 && p.fades.handedOf(lowerId) === fade.opacity;
   const isLowerSeen = isLowerShown || p.fades.isSeen(lowerId, p.now, FAINT_OPACITY);
-  const upper = isLowerSeen ? div29().id(`tall ${r.id}`).max_h(g.low).overflow_hidden().child(whole()) : div29().id(`short ${r.id}`).child(closed());
+  const isShortTaller = (shortTitleOf(r, p.heights).height ?? 0) > g.low + 0.5;
+  const upper = isLowerSeen || isShortTaller ? div29().id(`tall ${r.id}`).max_h(g.low).overflow_hidden().child(whole()) : div29().id(`short ${r.id}`).child(closed());
   return text.child(lower).child(upper.absolute().top(0).left(0).w_full());
 }
 function lowerFadeOf(r, m, g, p) {
@@ -28652,6 +28897,19 @@ function lowerFadeOf(r, m, g, p) {
   return { opacity: g.lower, duration: g.isTaller ? ENTER_FADE_MS : LEAVE_FADE_MS, startsAt: g.fadesAt };
 }
 var copyEl = (key, text, p) => div29().id(`copy ${key}`).absolute().top(0).left(0).w_full().opacity(0).on_size_change(p.sizeReport(key, true)).child(text);
+var LONGEST_ANSWER_SHARE = "66%";
+function answerLineEl(r, p) {
+  const settled = r.kind === "row" ? r.settled : null;
+  if (!settled || settled.asked === undefined)
+    return null;
+  const { label, asked } = settled;
+  const change = p.motion.get(r.id)?.label ?? null;
+  const name = settledLabelId(r.id);
+  const words = div29().truncate().child(change?.line ?? label);
+  const answer = div29().flex_none().max_w(asked === null ? "100%" : LONGEST_ANSWER_SHARE).child(change ? fadedLabel(words, name, change, p) : words);
+  const question = asked === null ? [] : [div29().flex_1().min_w(0).pl(CONTROL_GAP).truncate().text_color(p.t.muted).child(asked)];
+  return h_flex14().min_w(0).overflow_hidden().child(answer).children(question);
+}
 function shortTitleEl(s, r) {
   if (s.isOneLine)
     return div29().truncate().child(s.text);
@@ -28663,29 +28921,8 @@ function shortTitleEl(s, r) {
 // src/paint-row-lines.ts
 import { div as div30 } from "gpui-kit";
 import { v_flex as v_flex16 } from "gpui-base";
-
-// src/row-columns.ts
-var rowStep = (r, p) => r.tree ? p.step : MARK_W;
-var contentWidth = (r, p) => Math.max(0, p.rowTextRoom + MARK_W - r.depth * rowStep(r, p));
-function rowColumns(r, p) {
-  const markRoom = r.icon ? PROJECT_TEXT_PT : MARK_W;
-  const text = r.isAtEdge ? 0 : markRoom;
-  const textRoom = contentWidth(r, p) - text;
-  const { step, trunk, armEnd } = openRowColumns(textRoom);
-  return {
-    text,
-    controls: text + step,
-    controlsRoom: Math.max(0, textRoom - step),
-    trunk: text + trunk,
-    armEnd: text + armEnd,
-    connector: r.connector ?? null
-  };
-}
-var partX = (part, x) => isSteppedIn(part, x.connector) ? x.controls : x.text;
-
-// src/paint-row-lines.ts
 var linesOf3 = (r, p) => [
-  ...r.settled ? [{ text: r.settled.label, labelMark: r.settled.labelMark, tone: "muted", color: null }] : [],
+  ...r.settled && !isAnswerLine(r) ? [{ text: r.settled.label, labelMark: r.settled.labelMark, tone: "muted", color: null }] : [],
   ...r.feedback && !isStatusUnder(r) && !r.isLineWaiting ? [
     {
       ...r.feedback,
@@ -28715,12 +28952,12 @@ function undoLineEls(shown, m, p, x, isInert) {
   const id = undoLineId(shown.id);
   const wordsAt = left?.wordsAt ?? undoWordsAt(shown);
   const isShut = left !== null && isUndoShut(left, p.now);
-  const line = springBox(`fit ${id}`, isShut ? 0 : UNDO_LINE_H).child(buttonsEl([button], p, partX("titleStatus", x) + wordsAt, isInert, UNDO_GAP)).child(div30().h(LINE_LEADING_PT));
+  const line = springBox(`fit ${id}`, isShut ? 0 : UNDO_LINE_H).child(buttonsEl([button], p, x.text + wordsAt, isInert, UNDO_GAP)).child(div30().h(LINE_LEADING_PT));
   return [sizeEl(id, p, line)];
 }
 function titleLineEls(r, shown, m, p, lineEl, withPanel) {
   const drawn = (l, n, isFadeStopped = false) => {
-    if (n === 0 && shown === r && r.settled)
+    if (n === 0 && shown === r && r.settled && !isAnswerLine(r))
       return settledLabelEl(r, l, m, p, lineEl);
     const el = lineEl(l, n).id(statusLineId(r.id, n));
     return leavingEl(r, l, el, n, p, isFadeStopped);
@@ -28807,23 +29044,32 @@ function droppedEls(r, lines, els, p, isLeft) {
   if (!d || !isThere)
     return null;
   const end = d.at + d.lines.length;
-  const name = droppedId(r.id);
-  const isHolding = isLeft || p.now < d.leftAt + HOLD_MS;
+  const { box: name, lines: linesName } = droppedBox(d, r.id);
+  const isStart = p.now === d.leftAt;
+  const isHolding = p.now < d.leftAt + HOLD_MS;
+  const whole = p.heights.get(linesName);
+  const held = isLeft || d.wasOpening ? p.heights.get(name) ?? whole : whole;
   const fade = { duration: LEAVE_FADE_MS, isStopped: isLeft };
-  const shown = fadeEl(v_flex16().id(name).children(els.slice(d.at, end).flat()), name, p.now === d.leftAt ? 1 : 0, fade, p);
-  const box = springBox(`fit ${name}`, isHolding ? p.heights.get(droppedLinesId(r.id)) : 0);
+  const shown = fadeEl(v_flex16().id(name).children(els.slice(d.at, end).flat()), name, isStart && !d.wasOpening ? 1 : 0, fade, p);
+  const box = springBox(`fit ${name}`, isHolding || isLeft ? held : 0);
   return [
     ...els.slice(0, d.at).flat(),
-    sizeEl(name, p, box.child(sizeEl(droppedLinesId(r.id), p, shown))),
+    sizeEl(name, p, box.child(sizeEl(linesName, p, shown))),
     ...els.slice(end).flat()
   ];
 }
-function addedLinesEls(r, lines, els, p, isLeft) {
+var addedFrom = (r, lines) => r.addedLines ? addedAt(lines.map(bodyKey), r.addedLines) : -1;
+function addedEndFrom(r, lines) {
+  const from = addedFrom(r, lines);
+  return from >= 0 && from + (r.addedLines?.keys.length ?? 0) === lines.length ? from : -1;
+}
+var droppedEndFrom = (d, lines) => d.at + d.lines.length === lines.length ? d.at : -1;
+function addedLinesEls(r, lines, els, p, isLeft, endTrim) {
   const dropped = droppedEls(r, lines, els, p, isLeft);
   if (dropped)
     return dropped;
   const added = r.addedLines;
-  const from = added ? addedAt(lines.map(bodyKey), added) : -1;
+  const from = addedFrom(r, lines);
   if (!added || from < 0)
     return els.flat();
   const end = from + added.keys.length;
@@ -28834,34 +29080,40 @@ function addedLinesEls(r, lines, els, p, isLeft) {
   const boxTo = isLeft ? p.heights.get(name) ?? 0 : isStart ? 0 : height;
   const opensAt = isStart ? p.now : boxOpensAt(p, `fit ${name}`, boxTo, enterDelayMs(height ?? 0));
   const fade = { duration: ENTER_FADE_MS, startsAt: opensAt, isStopped: isLeft };
-  const shown = fadeEl(v_flex16().id(name).children(els.slice(from, end).flat()), name, opacity, fade, p);
+  const firstEnd = from + (added.later?.from ?? added.keys.length);
+  const laterName = laterLinesId(r.id);
+  const isLaterStart = p.now === added.later?.cameAt || p.heights.get(laterName) === undefined;
+  const laterLines = v_flex16().id(laterName).children(els.slice(firstEnd, end).flat());
+  const later = fadeEl(laterLines, laterName, isLaterStart ? FAINT_OPACITY : 1, fade, p);
+  const inner = [...els.slice(from, firstEnd).flat(), ...added.later ? [sizeEl(laterName, p, later)] : []];
+  const shown = fadeEl(v_flex16().id(name).children(inner), name, opacity, fade, p);
   const box = springBox(`fit ${name}`, boxTo);
   return [
     ...els.slice(0, from).flat(),
-    sizeEl(name, p, box.child(sizeEl(addedLinesId(r.id), p, shown))),
+    sizeEl(name, p, box.child(sizeEl(addedLinesId(r.id), p, shown))).when(end === lines.length, (e) => e.mb(endTrim)),
     ...els.slice(end).flat()
   ];
 }
 
 // src/paint-row-panel.ts
 import { div as div37 } from "gpui-kit";
-import { v_flex as v_flex18 } from "gpui-base";
+import { v_flex as v_flex19 } from "gpui-base";
 
 // src/paint-body-line.ts
-import { h_flex as h_flex16 } from "gpui-base";
+import { h_flex as h_flex17 } from "gpui-base";
 
 // src/paint-text.ts
 import { div as div32 } from "gpui-kit";
-import { h_flex as h_flex15 } from "gpui-base";
+import { h_flex as h_flex16 } from "gpui-base";
 
 // src/paint-parted.ts
 import { div as div31 } from "gpui-kit";
-import { h_flex as h_flex14 } from "gpui-base";
+import { h_flex as h_flex15 } from "gpui-base";
 var SEP_W = 9.5;
 function partedEl(parts, dotColor) {
-  const slot = (n) => h_flex14().flex_none().w(SEP_W).justify_center().text_color(dotColor).when(n > 0, (e) => e.child("·"));
-  const items = parts.map((part, n) => h_flex14().items_start().min_w(0).max_w_full().child(slot(n)).child(div31().min_w(0).child(part)));
-  return div31().overflow_hidden().min_w(0).child(h_flex14().flex_wrap().items_start().ml(-SEP_W).children(items));
+  const slot = (n) => h_flex15().flex_none().w(SEP_W).justify_center().text_color(dotColor).when(n > 0, (e) => e.child("·"));
+  const items = parts.map((part, n) => h_flex15().items_start().min_w(0).max_w_full().child(slot(n)).child(div31().min_w(0).child(part)));
+  return div31().overflow_hidden().min_w(0).child(h_flex15().flex_wrap().items_start().ml(-SEP_W).children(items));
 }
 
 // src/paint-text.ts
@@ -28888,11 +29140,11 @@ function pieceEl(s, style) {
 function styledWordEl(parts, style) {
   const els = parts.map((part) => typeof part === "string" ? part : pieceEl(part, style));
   const [only] = els;
-  return only && els.length === 1 ? only : h_flex15().min_w(0).max_w_full().items_baseline().children(els);
+  return only && els.length === 1 ? only : h_flex16().min_w(0).max_w_full().items_baseline().children(els);
 }
 function styledTextEl(words, color, mono, t) {
   const style = { mutedColor: t.muted, codeFill: tint(color, CODE_FILL_SHARE), mono };
-  return h_flex15().flex_wrap().whitespace_normal().text_color(color).children(words.map((word) => typeof word === "string" ? word : styledWordEl(word, style)));
+  return h_flex16().flex_wrap().whitespace_normal().text_color(color).children(words.map((word) => typeof word === "string" ? word : styledWordEl(word, style)));
 }
 var partedTextEl = (text, color, indent, t) => text.includes(DOT) ? div32().pl(indent).pt(INSIDE_GAP).child(partedEl(text.split(DOT).map((part) => statusPartEl(part).text_color(color)), t.muted)) : lineEl(text, color, indent);
 var labelMarkEl = (mark, color) => lineEl(mark, color, 0).flex_none().w(RESPONSE_LEAD_PT);
@@ -28901,7 +29153,7 @@ function resultEl(text, color, indent, t, mark = "") {
   const el = partedTextEl(words ?? text, color, 0, t);
   if (words === null && mark === "")
     return el.pl(indent);
-  return h_flex15().items_start().min_w(0).pl(indent).children(mark === "" ? [] : [labelMarkEl(mark, color)]).children(words === null ? [] : [responseArrowEl(color)]).child(div32().flex_1().min_w(0).child(el));
+  return h_flex16().items_start().min_w(0).pl(indent).children(mark === "" ? [] : [labelMarkEl(mark, color)]).children(words === null ? [] : [responseArrowEl(color)]).child(div32().flex_1().min_w(0).child(el));
 }
 function feedbackEl(id, f, p) {
   const { t } = p;
@@ -28912,25 +29164,24 @@ function feedbackEl(id, f, p) {
     return resultEl(f.text, color, 0, t).pt(CONTROL_GAP);
   const lead = f.text.slice(0, cut);
   const sent = responseWords(lead);
-  const line = h_flex15().flex_wrap().children([...wordEls(sent ?? lead, color), ...wordEls(f.text.slice(cut), faintOf(t))]);
+  const line = h_flex16().flex_wrap().children([...wordEls(sent ?? lead, color), ...wordEls(f.text.slice(cut), faintOf(t))]);
   if (sent === null)
     return line.pt(CONTROL_GAP);
-  return h_flex15().items_start().pt(CONTROL_GAP).child(responseArrowEl(color)).child(line.flex_1().min_w(0));
+  return h_flex16().items_start().pt(CONTROL_GAP).child(responseArrowEl(color)).child(line.flex_1().min_w(0));
 }
 
 // src/paint-body-line.ts
 var bodyLineEl = (l, above, p, x, isSelected) => {
   const { t } = p;
   const textColor = l.color ?? bodyTextColor(t, l, isSelected ? selectedFillOf(t) : t.background);
-  const textX = partX(l.part, x) + (l.isOptionNote ? BUTTON_LABEL_X : 0);
+  const textX = x.text;
   const isResult = l.part === "result" || l.part === "titleStatus";
-  const line = l.words ? styledTextEl(l.words, textColor, p.mono, t).pl(textX).pt(above) : l.lead ? h_flex16().flex_wrap().pl(textX).pt(above).children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)]) : isResult ? resultEl(l.text, textColor, textX, t, l.labelMark).pt(above) : partedTextEl(l.text, textColor, textX, t).pt(above);
-  return line.relative().children(l.trunk ? [l.trunk] : []);
+  return l.words ? styledTextEl(l.words, textColor, p.mono, t).pl(textX).pt(above) : l.lead ? h_flex17().flex_wrap().pl(textX).pt(above).children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)]) : isResult ? resultEl(l.text, textColor, textX, t, l.labelMark).pt(above) : partedTextEl(l.text, textColor, textX, t).pt(above);
 };
 
 // src/paint-source-line.ts
 import { div as div33 } from "gpui-kit";
-import { h_flex as h_flex17, v_flex as v_flex17 } from "gpui-base";
+import { h_flex as h_flex18, v_flex as v_flex17 } from "gpui-base";
 var FIRST_TO_SHRINK = 1e9;
 var cutEl = (text, { shrink, least, most }) => div33().flex_shrink(shrink).min_w(least).when(most !== undefined, (e) => e.max_w(most ?? 0)).truncate().child(text);
 var isCut = ({ shrink, most }) => shrink > 0 || most !== undefined;
@@ -28938,10 +29189,10 @@ var fromEls = ({ name, origin, nameShare, originShare }) => [
   ...name ? [cutEl(name, nameShare)] : [],
   ...origin ? [isCut(originShare) ? cutEl(origin, originShare) : div33().flex_none().child(origin)] : []
 ];
-var endingBoxEl = (shares) => h_flex17().flex_shrink(shares.ending.shrink).min_w(shares.ending.least).children(fromEls(shares));
+var endingBoxEl = (shares) => h_flex18().flex_shrink(shares.ending.shrink).min_w(shares.ending.least).children(fromEls(shares));
 function openFromLineEl({ lead, ...from }, place, p) {
   const shares = lineShares(lead, from, { room: place.room }, p.heights);
-  return h_flex17().min_w(0).pl(place.left).pt(place.above).text_color(p.t.muted).children(lead && shares.hasLead ? [cutEl(lead, shares.lead)] : []).child(endingBoxEl(shares));
+  return h_flex18().min_w(0).pl(place.left).pt(place.above).text_color(p.t.muted).children(lead && shares.hasLead ? [cutEl(lead, shares.lead)] : []).child(endingBoxEl(shares));
 }
 var isClosingOn = (m) => Boolean(m?.closing);
 function endingEl(r, shares, swap, m, p) {
@@ -28957,7 +29208,7 @@ function endingEl(r, shares, swap, m, p) {
 function sourceLineEl(r, shown, swap, m, p, place, faded) {
   const { source, opens } = shown;
   const { left, room, ageRoom, age } = place;
-  const line = h_flex17().id(`source line ${r.id}`).relative().min_w(0).pl(left);
+  const line = h_flex18().id(`source line ${r.id}`).relative().min_w(0).pl(left);
   if (source === undefined)
     return age.length > 0 ? line.children(age) : null;
   const isWrapped = shown.isPlainSource === true;
@@ -28976,74 +29227,65 @@ function sourceLineEl(r, shown, swap, m, p, place, faded) {
   })).child(lastText);
   const copies = isWrapped ? sourceCopiesOf(shown, source, p.heights) : [];
   const copyEl = ({ key, text }) => div33().id(`copy ${key}`).absolute().top(0).left(0).right(ageRoom).opacity(0).on_size_change(p.sizeReport(key, true)).child(text);
-  return line.child(v_flex17().flex_1().min_w(0).relative().text_color(p.t.muted).children(copies.map(copyEl)).children(lines?.above ? [faded(div33().id(`source above ${r.id}`).pr(ageRoom).child(lines.above))] : []).child(h_flex17().min_w(0).children(isLastShown ? [faded(sourceEl)] : []).children(endingEl(r, shares, swap, m, p)).children(age)));
+  return line.child(v_flex17().flex_1().min_w(0).relative().text_color(p.t.muted).children(copies.map(copyEl)).children(lines?.above ? [faded(div33().id(`source above ${r.id}`).pr(ageRoom).child(lines.above))] : []).child(h_flex18().min_w(0).children(isLastShown ? [faded(sourceEl)] : []).children(endingEl(r, shares, swap, m, p)).children(age)));
 }
 
-// src/paint-tree.ts
+// src/paint-control-lines.ts
 import { div as div34 } from "gpui-kit";
-import { h_flex as h_flex18 } from "gpui-base";
-var connectorColor = (t, isSelected) => lineColor(t, isSelected ? selectedFillOf(t) : t.background);
-var trunkEl = (x, color, top, height) => {
-  const el = div34().absolute().left(x.trunk).top(top).w(1).border_l_1().border_color(color);
-  return height === null ? el.bottom(0) : el.h(height);
-};
-var armEl = (x, color, top = "50%") => div34().absolute().left(x.trunk).top(top).w(x.armEnd - x.trunk).h(1).border_t_1().border_color(color);
-var answerKey2 = (buttonId) => `answer ${buttonId}`;
-var branchWidthOf = (b, p) => (b.unmarkedLabel === undefined ? undefined : p.heights.widthOf(markedKey(b))) ?? p.heights.widthOf(answerKey2(b.id)) ?? null;
-function isSideBySide(r, p, x) {
-  const { sideBySide } = r;
-  if (!sideBySide)
-    return false;
-  const answers = r.buttons.filter((b) => sideBySide.optionIds.includes(b.id));
-  const widths = answers.flatMap((b) => branchWidthOf(b, p) ?? []);
-  return answersFitLine(widths, CONTROL_GAP, x.controlsRoom);
+import { h_flex as h_flex19, v_flex as v_flex18 } from "gpui-base";
+var LINE_REACH = LIST_GAP_PT / 2;
+function answerEl(b, p, isInert) {
+  const { t } = p;
+  const color = b.isOut ? waitingOf(t, selectedFillOf(t), false) : t.foreground;
+  const takesPress = !isInert && !b.isOut;
+  const line = h_flex19().id(`button ${b.id}`).flex_1().min_w(0).gap(SMALL_GAP).px(FILL_PAD).ml(-FILL_PAD).py(LINE_REACH).my(-LINE_REACH).rounded(FILL_RADIUS).text_color(color).accessibility_label(b.label).child(div34().min_w(0).whitespace_normal().child(b.label)).when(b.isOpening === true, (e) => e.child(terminalArrowEl(color))).when(takesPress && !p.isLocked(b), (e) => e.hover((s) => s.bg(hoverFillOf(t))).active((s) => s.bg(pressedFillOf(t)))).when(takesPress, (e) => e.on_click((event, cx) => {
+    cx.stop_propagation();
+    if (p.takesPress(event, b))
+      p.press(b, cx, event.modifiers.alt);
+  }));
+  return buttonGuardEl(line, b, p, isInert, true, LINE_REACH).flex_1();
 }
-function branchLines(buttons, p, x) {
-  const ordered = [...buttons.filter((b) => !b.isFollowUp), ...buttons.filter((b) => b.isFollowUp)];
-  const widths = ordered.map((b) => branchWidthOf(b, p) ?? 0);
-  const followUpsFrom = ordered.filter((b) => !b.isFollowUp).length;
-  const { lines } = actionLines(widths.slice(0, followUpsFrom), widths.slice(followUpsFrom), {
-    width: x.controlsRoom,
-    gap: CONTROL_GAP,
-    separator: 0
-  });
-  return lines.map((line) => line.flatMap((at) => ordered[at] ?? []));
+function fitsBeside(pills, more, end, p, room) {
+  const longest = buttonWidthKey({ ...more, label: CONTROLS_COPY.more });
+  const moreWidth = p.heights.widthOf(longest) ?? p.heights.widthOf(buttonWidthKey(more));
+  const widths = [moreWidth, ...[...pills, end].map((b) => p.heights.widthOf(buttonWidthKey(b)))];
+  const isAnyWrapped = pills.some((b) => (p.heights.get(buttonWidthKey(b)) ?? 0) > BUTTON_H + 1);
+  const known = widths.flatMap((w) => w ?? []);
+  if (known.length < widths.length)
+    return null;
+  return !isAnyWrapped && known.reduce((sum, w) => sum + w, CONTROL_GAP * (known.length - 1)) <= room;
 }
-var branchEls = (lines, at, p, x) => lines.map((buttons, n) => {
-  const { isInert } = at;
-  const isAlone = buttons.length === 1;
-  const els = buttons.map((b) => {
-    const button = buttonEl(b, p, isInert, isAlone, undefined, isAlone ? x.controlsRoom : undefined).on_size_change(p.sizeReport(answerKey2(b.id), true));
-    return buttonGuardEl(button, b, p, isInert, isAlone, at.reach);
-  });
-  const line = {
-    els: [...els, ...markedLabelEls(buttons, p)],
-    above: n === 0 ? at.above : at.between,
-    trunkTop: n === 0 ? at.trunkTop : 0,
-    isLast: at.isEnd && n === lines.length - 1,
-    color: at.color
-  };
-  return isAlone ? loneBranchEl(line, x) : sharedBranchEl(line, x);
-});
-function loneBranchEl({ els, above, trunkTop, isLast, color }, x) {
-  const arm = armEl(x, color);
-  return h_flex18().relative().min_w(0).pt(above).child(h_flex18().relative().min_w(0).pl(x.controls).children(els).children(isLast ? [arm, trunkEl(x, color, 0, "50%")] : [arm])).child(trunkEl(x, color, trunkTop, isLast ? above - trunkTop : null));
+function placedOn(l, buttons, { rowId, left, width }, p) {
+  const onLine = (l.optionIds ?? []).flatMap((id) => buttons.find((b) => b.id === id) ?? []);
+  const end = buttons.find((b) => b.id === l.endId);
+  const more = onLine.find((b) => b.id === moreId(rowId));
+  const pills = onLine.filter((b) => b !== more);
+  const isMoreUnder = end !== undefined && more !== undefined && pills.length > 0 && fitsBeside(pills, more, end, p, width - left) === false;
+  return { onLine, end, more, pills, isMoreUnder };
 }
-function sharedBranchEl({ els, above, trunkTop, isLast, color }, x) {
-  const middle = above + BUTTON_H / 2;
-  return h_flex18().relative().flex_wrap().gap(CONTROL_GAP).pt(above).pl(x.controls).children(els).child(armEl(x, color, middle)).child(trunkEl(x, color, trunkTop, isLast ? middle - trunkTop : null));
+function endSpaceOf(l, buttons, place, p) {
+  if (l.optionIds === undefined || place.endGap === undefined)
+    return 0;
+  const { onLine, isMoreUnder } = placedOn(l, buttons, place, p);
+  const endsInPill = l.part === "answerLine" || !isMoreUnder && onLine.some((b) => b.emphasis !== "quiet");
+  return endsInPill ? place.endGap : place.endGap - CONTROL_GAP;
 }
-var fieldBranchEl = (el, { above, trunkTop, color }, x) => {
-  const middle = above + BUTTON_H / 2;
-  return div34().relative().pt(above).child(el).child(armEl(x, color, middle)).child(trunkEl(x, color, trunkTop, middle - trunkTop));
-};
-function controlBranchEls(lines, at, p, x, isInert) {
-  const { endGap, ...top } = at;
-  const isTextAtEnd = lines.at(-1)?.every((b) => b.emphasis === "quiet") ?? false;
-  const spaceUnder = isTextAtEnd && endGap > 0 ? endGap - CONTROL_GAP : endGap;
-  const between = partPt("buttons", "buttons");
-  const place = { ...top, between, isEnd: true, isInert, reach: CONTROL_REACH_PT };
-  return branchEls(lines, place, p, x).map((el, n) => n === lines.length - 1 ? el.mb(spaceUnder) : el);
+function controlLineEl(l, buttons, place, p, isInert) {
+  const { left, above, width, endGap } = place;
+  const { onLine, end, more, pills, isMoreUnder } = placedOn(l, buttons, place, p);
+  if (l.part === "answerLine")
+    return h_flex19().pl(left).pt(above).mb(endGap ?? 0).children(onLine.map((b) => answerEl(b, p, isInert)));
+  const endKey = end && buttonWidthKey(end);
+  const endRoom = endKey === undefined ? 0 : (p.heights.widthOf(endKey) ?? 0) + CONTROL_GAP;
+  const lineOf = (on, gap) => buttonsEl(on, p, left, isInert, gap, undefined, width - endRoom, endGap);
+  if (end === undefined || endKey === undefined)
+    return lineOf(onLine, above);
+  const endTrimOf = (on) => endGap === undefined || on.some((b) => b.emphasis !== "quiet") ? 0 : endGap - CONTROL_GAP;
+  const endEl = (on) => div34().flex_none().mb(endTrimOf(on)).on_size_change(p.sizeReport(endKey, true));
+  const withEnd = (on, gap) => h_flex19().items_start().gap(CONTROL_GAP).pt(gap).child(lineOf(on, 0).flex_1().min_w(0)).child(endEl(on).children(lineEndButtonEls([end], p, isInert, FILL_PAD).map((el) => buttonGuardEl(el, end, p, isInert, false))));
+  if (!isMoreUnder || more === undefined)
+    return withEnd(onLine, above);
+  return v_flex18().child(buttonsEl(pills, p, left, isInert, above, undefined, width)).child(withEnd([more], CONTROL_GAP));
 }
 
 // src/paint-warning.ts
@@ -29051,7 +29293,7 @@ import { div as div36 } from "gpui-kit";
 
 // src/paint-pr-status.ts
 import { div as div35 } from "gpui-kit";
-import { h_flex as h_flex19 } from "gpui-base";
+import { h_flex as h_flex20 } from "gpui-base";
 function lineBoxEl(key, height, s, atRest, lineEl, p, name = key) {
   const startsAtOf = (m) => m.startsAt ?? boxOpensAt(p, `fit ${name}`, height, enterDelayMs(height ?? 0));
   const line = s === null ? height === undefined ? atRest : null : s.line;
@@ -29090,7 +29332,7 @@ function addedEl(b, el, added, name, height, p) {
     return el;
   const id = `status added ${name} ${b.id}`;
   const startsAt = u.startsAt ?? boxOpensAt(p, `fit ${name}`, height, enterDelayMs(height ?? 0));
-  const box = b.runsOutAt === undefined ? h_flex19().flex_shrink_1().min_w(0) : h_flex19().flex_none();
+  const box = b.runsOutAt === undefined ? h_flex20().flex_shrink_1().min_w(0) : h_flex20().flex_none();
   return fadeEl(box.id(id).child(el), id, u.opacity, { duration: u.fadeMs, startsAt }, p);
 }
 
@@ -29110,7 +29352,14 @@ function heldBoxEl(id, name, line, p, lineEl) {
   return div36().id(`fit ${name}`).flex_none().overflow_hidden().h(height).child(sizeEl(key, p, faded));
 }
 var isWarningDrawn = (r, m, p) => r.settled === null && (r.warning !== undefined || Boolean(m?.warning) || (p.heights.get(warningBoxId(r.id)) ?? 0) > 0);
-var rowWarningEl = (box, gap, trunk) => div36().relative().pt(gap).child(box).children(trunk ? [trunk] : []);
+var rowWarningEl = (box, gap) => div36().pt(gap).child(box);
+
+// src/row-columns.ts
+var rowStep = (r, p) => r.tree ? p.step : MARK_W;
+var contentWidth = (r, p) => Math.max(0, p.rowTextRoom + MARK_W - r.depth * rowStep(r, p));
+var rowColumns = (r) => ({
+  text: r.isAtEdge ? 0 : r.icon ? PROJECT_TEXT_PT : MARK_W
+});
 
 // src/paint-row-panel.ts
 class PanelParts {
@@ -29127,70 +29376,59 @@ class PanelParts {
     const key = `part ${this.rowId} ${name} ${twins}`;
     this.names.push(name);
     this.parts.push({ key, above, buttonIds: buttons.map((b) => b.id) });
-    return v_flex18().id(key).flex_none().on_size_change(this.p.partSize(key)).children(els);
+    return v_flex19().id(key).flex_none().on_size_change(this.p.partSize(key)).children(els);
   }
   note(pad) {
     this.p.notePanel({ id: this.rowId, parts: this.parts, pad });
   }
 }
 var NO_BUTTONS = { above: 0, buttons: [] };
-function bodyEls(from, isSelected, p, x, isInert, titleEnd, warn, hasControls, color, parts) {
-  const sideBySide = isSideBySide(from, p, x) ? from.sideBySide : null;
-  const first = from.body.find((l) => l.optionIds);
-  const shown = sideBySide ? from.body.flatMap((l) => {
-    if (l === first)
-      return [
-        { ...l, part: "answers", optionIds: sideBySide.optionIds },
-        ...sideBySide.recLine ? [
-          {
-            part: "reason",
-            text: sideBySide.recLine,
-            tone: "muted",
-            isOptionNote: true
-          }
-        ] : []
-      ];
-    return l.optionIds || l.isOptionNote ? [] : [l];
-  }) : withDropped(from, from.body);
-  const connectorEnd = hasControls ? shown.length : shown.findLastIndex((l) => l.optionIds);
+function bodyEls(from, isSelected, p, x, isInert, isStillOpen, titleEnd, warn, endGap, controlsKey, parts) {
+  const shown = withDropped(from, from.body);
+  const dropped = shown === from.body ? null : from.droppedLines ?? null;
+  const width = contentWidth(from, p);
+  const runAt = dropped ? droppedEndFrom(dropped, shown) : addedEndFrom(from, shown);
+  const isTrimmedByBox = dropped === null && runAt >= 0;
+  const endsInButtons = shown.at(-1)?.optionIds !== undefined;
+  const endTrim = endGap === undefined || !endsInButtons ? 0 : endGap - CONTROL_GAP;
+  const addedGap = from.addedLines?.cameAtRowEnd ? LINE_LEADING_PT : undefined;
+  const keptGap = isTrimmedByBox ? addedGap : endGap;
+  const place = { rowId: from.id, left: x.text, above: 0, width, endGap: keptGap };
+  const keptEnd = shown[runAt - 1];
+  const spaceOverRun = keptEnd ? endSpaceOf(keptEnd, from.buttons, place, p) : 0;
   let end = titleEnd;
   let isWarned = false;
   const els = shown.map((l, n) => {
     const name = bodyKey(l);
-    const { optionIds } = l;
-    const isFirstAnswer = !isWarned && optionIds !== undefined;
-    const isOnTrunk = isWarned && n < connectorEnd;
-    const warning = isFirstAnswer ? warn(partPt(end, l.part), partPt("status", l.part), true) : null;
-    const above = warning ? 0 : partPt(end, l.part);
-    const trunkTop = isFirstAnswer && !warning ? OPEN_TRUNK_TOP_PT : 0;
-    isWarned ||= isFirstAnswer;
+    const isButtons = l.optionIds !== undefined;
+    const warning = isButtons && !isWarned ? warn(partPt(end, l.part), partPt("status", l.part)) : null;
+    const above = warning ? 0 : partPt(end, l.part) - (n === runAt ? spaceOverRun : 0);
+    isWarned ||= isButtons;
     end = l.part;
-    if (l.from) {
-      const left = partX(l.part, x);
-      return [parts.el(name, [openFromLineEl(l.from, { above, left, room: contentWidth(from, p) - left }, p)])];
-    }
-    if (!optionIds) {
-      const trunk = isOnTrunk ? trunkEl(x, color, 0, null) : null;
-      return [parts.el(name, [bodyLineEl({ ...l, trunk }, above, p, x, isSelected)])];
-    }
-    const buttons = from.buttons.filter((b) => optionIds.includes(b.id));
-    const lines = from.connector === "results" ? branchLines(buttons, p, x) : [buttons];
-    const place = {
-      above,
-      between: partPt("answers", "answers"),
-      trunkTop,
-      isEnd: n === connectorEnd,
-      color,
-      isInert,
-      reach: l.part === "answer" ? ANSWER_REACH_PT : CONTROL_REACH_PT
+    if (l.from)
+      return [parts.el(name, [openFromLineEl(l.from, { above, left: x.text, room: width - x.text }, p)])];
+    if (!isButtons)
+      return [parts.el(name, [bodyLineEl(l, above, p, x, isSelected)])];
+    const isDropped = dropped?.lines.includes(l) === true;
+    const buttons = isDropped ? dropped.buttons : from.buttons;
+    const isLast = n === shown.length - 1;
+    const isOverRun = n === runAt - 1;
+    const ownGap = isOverRun ? keptGap : isLast && !isTrimmedByBox ? endGap : undefined;
+    const isKeptFromRow = isInert ? isStillOpen : isDropped;
+    const line = (gap) => {
+      const el = controlLineEl(l, buttons, { ...place, above: gap, endGap: ownGap }, p, isInert || isDropped);
+      return isKeptFromRow ? ownPressEl(el, p) : el;
     };
+    const el = isLast && controlsKey !== null ? controlsBoxEl(controlsKey, above, line(0), p) : line(above);
+    const ids = new Set([...l.optionIds ?? [], l.endId]);
     return [
       ...warning ? [parts.el("warning", [warning])] : [],
-      ...branchEls(lines, place, p, x).map((el, line) => parts.el(name, [el], { above: line === 0 ? above : place.between, buttons: lines[line] ?? [] }))
+      parts.el(name, [el], { above, buttons: isDropped ? [] : buttons.filter((b) => ids.has(b.id)) })
     ];
   });
-  return { els: addedLinesEls(from, shown, els, p, isInert), end, isWarned };
+  return { els: addedLinesEls(from, shown, els, p, isInert, endTrim), end, isWarned };
 }
+var controlsBoxEl = (key, above, el, p) => div37().pt(above).child(fitEl(key, p, v_flex19().py(CONTROL_REACH_PT).child(el)).my(-CONTROL_REACH_PT));
 function replyField(row, p, isInert) {
   const { field } = row;
   const pending = row.feedback?.pendingReply;
@@ -29199,83 +29437,61 @@ function replyField(row, p, isInert) {
   const buttons = field.buttons.map((b) => b.does.is === "send" ? { ...b, isOut: true } : b);
   return { ...field, buttons };
 }
-function panelEl(r, shown, m, p, columns, isLeaving, titleEnd) {
+function panelEl(r, shown, m, p, x, isLeaving, titleEnd) {
   const from = m?.closing ?? shown;
-  const x = { ...columns, connector: from.connector ?? null };
-  const isConnected = x.connector !== null;
-  const color = connectorColor(p.t, r.isSelected);
-  const controlsTrunkTop = from.body.some((l) => l.optionIds) ? 0 : OPEN_TRUNK_TOP_PT;
   const isInert = isLeaving || from !== r;
-  const actions = from.buttons.filter((b) => !b.isOption && b !== undoOf(from));
-  const warn = (gap, gapBelow, isOverAnswers) => {
+  const isStillOpen = !isLeaving && isOpenRow2(r) && m?.closing == null;
+  const warn = (gap, gapBelow) => {
     if (!isWarningDrawn(from, m, p))
       return null;
     const line = (text) => bodyLineEl({ part: "status", text, tone: "error" }, 0, p, x, r.isSelected).pb(gapBelow);
-    const box = warningBoxEl(r.id, from.warning ?? null, p, line, from !== r);
-    return rowWarningEl(box, gap, isOverAnswers ? trunkEl(x, color, OPEN_TRUNK_TOP_PT, null) : null);
+    return rowWarningEl(warningBoxEl(r.id, from.warning ?? null, p, line, from !== r), gap);
   };
-  const hasControls = actions.length > 0 || from.field !== null;
   const parts = new PanelParts(r.id, p);
-  const body = bodyEls(from, r.isSelected, p, x, isInert, titleEnd, warn, hasControls, color, parts);
-  const end = from.field ? "field" : actions.length > 0 ? "buttons" : body.end;
-  const next = from.field ? "field" : "buttons";
-  const warning = !body.isWarned && end !== body.end ? warn(partPt(body.end, next), partPt("status", next), false) : null;
-  const gapOf = (part) => warning ? 0 : partPt(body.end, part);
-  const under = underEls2(r, from, m, p, x, end);
-  const controlsKey = `row controls ${r.id}`;
-  const opening = controlsOpening(controlsKey, m?.field ?? null, p, isInert, under.length > 0);
-  const firstControl = actions.length ? "buttons" : "field";
-  const innerGap = (part) => under.length && part === firstControl ? 0 : gapOf(part);
-  const placeOf = (part) => ({
-    above: innerGap(part),
-    trunkTop: under.length ? 0 : controlsTrunkTop,
-    color
-  });
+  const under = underOf(r, from, m, p);
+  const endGap = under ? undefined : LINE_LEADING_PT;
+  const linesAbove = withDropped(from, from.body).length - (from.field ? 0 : 1);
+  const controlsKey = `row controls ${r.id} ${linesAbove}`;
+  const buttonsKey = under && !from.field ? controlsKey : null;
+  const buttonsEndGap = from.field ? undefined : endGap;
+  const body = bodyEls(from, r.isSelected, p, x, isInert, isStillOpen, titleEnd, warn, buttonsEndGap, buttonsKey, parts);
+  const warning = from.field && !body.isWarned ? warn(partPt(body.end, "field"), partPt("status", "field")) : null;
   const field = replyField(from, p, isInert);
-  const endGap = under.length === 0 ? LINE_LEADING_PT : undefined;
-  const actionsEndGap = from.field ? undefined : endGap;
-  const isInOneBox = under.length > 0;
-  const controlEl = (el, buttons, above) => isInOneBox ? el : parts.el("controls", [el], { above, buttons });
-  const lines = isConnected ? branchLines(actions, p, x) : [actions];
-  const buttonLines = () => (isConnected ? controlBranchEls(lines, { ...placeOf("buttons"), endGap: actionsEndGap ?? 0 }, p, x, isInert) : [
-    buttonsEl(actions, p, partX("buttons", x), isInert, innerGap("buttons"), undefined, contentWidth(r, p), actionsEndGap)
-  ]).map((el, line) => controlEl(el, lines[line] ?? [], line === 0 ? innerGap("buttons") : partPt("buttons", "buttons")));
-  const fieldLines = (f) => {
-    const el = fieldEl(f, p, partX("field", x), isInert, opening, r.id, BOX_RADIUS);
-    return (isConnected ? fieldBranchEl(el, placeOf("field"), x) : el.pt(innerGap("field"))).mb(endGap ?? 0);
+  const fieldGap = warning ? 0 : partPt(body.end, "field");
+  const fieldLine = (f) => {
+    const opening = controlsOpening(controlsKey, m?.field ?? null, p, isInert, under !== null);
+    const drawn = fieldEl(f, p, x.text, isInert, opening, r.id, BOX_RADIUS);
+    const el = isInert && isStillOpen ? ownPressEl(drawn, p) : drawn;
+    return under ? controlsBoxEl(controlsKey, fieldGap, el, p) : el.pt(fieldGap).mb(LINE_LEADING_PT);
   };
-  const warningEls = warning ? [parts.el("warning", [warning])] : [];
-  const controls = [
-    ...actions.length > 0 ? buttonLines() : [],
-    ...field ? [controlEl(fieldLines(field), [], 0)] : []
+  const els = [
+    ...body.els,
+    ...warning ? [parts.el("warning", [warning])] : [],
+    ...field ? [parts.el("controls", [fieldLine(field)], { above: fieldGap, buttons: [] })] : [],
+    ...under ? [parts.el("under", [underEl(r, under, p, x, field ? "field" : body.end)])] : []
   ];
-  const controlsInOneBox = () => div37().relative().pt(gapOf(firstControl)).children(isConnected ? [trunkEl(x, color, controlsTrunkTop, gapOf(firstControl) - controlsTrunkTop)] : []).child(fitEl(controlsKey, p, v_flex18().py(CONTROL_REACH_PT).children(controls)).my(-CONTROL_REACH_PT));
-  const controlEls = isInOneBox && controls.length > 0 ? [parts.el("controls", [controlsInOneBox()], { above: gapOf(firstControl), buttons: actions })] : controls;
-  const underPart = isInOneBox ? [parts.el("under", under)] : [];
-  const els = [...body.els, ...warningEls, ...controlEls, ...underPart];
   if (els.length === 0)
     return [];
   if (isOpenRow2(r) && !isInert)
     parts.note(padOf(r));
   const key = panelId(r.id);
-  return [panelFadeEl(r, m, p, v_flex18().id(key).on_size_change(p.sizeReport(key)).children(els))];
+  return [panelFadeEl(r, m, p, v_flex19().id(key).on_size_change(p.sizeReport(key)).children(els))];
 }
-function underEls2(r, from, m, p, x, above) {
+function underOf(r, from, m, p) {
   const line = isStatusUnder(from) ? from.feedback : null;
-  const isLeftForm = from !== r;
-  const leaving = line && { line, opacity: 0, fadeMs: LEAVE_FADE_MS, startsAt: p.now };
-  const atRest = line && { line, opacity: null, fadeMs: 0, startsAt: p.now };
+  const atRest = line && { line, opacity: null, fadeMs: 0, startsAt: p.now, isNew: false };
+  if (from === r)
+    return shownUnder(m ? m.under : atRest);
   const isWithForm = m?.swap?.from === from && m.swap.isUnderAtRest;
-  const u = isLeftForm ? isWithForm ? atRest : leaving : m ? m.under : atRest;
-  if (!u?.line)
-    return [];
+  return isWithForm ? atRest : line && { line, opacity: 0, fadeMs: LEAVE_FADE_MS, startsAt: p.now, isNew: false };
+}
+var shownUnder = (u) => u?.line ? { ...u, line: u.line } : null;
+function underEl(r, u, p, x, above) {
   const key = underId(r.id);
   const height = p.heights.get(key);
   const startsAt = u.startsAt ?? boxOpensAt(p, key, height, enterDelayMs(height ?? 0));
   const color = resultTintOf(r.id, u.line, p);
-  return [
-    bodyLineEl({ ...u.line, part: "result", color }, partPt(above, "result"), p, x, r.isSelected).id(key).on_size_change(p.sizeReport(key)).when(u.opacity !== null, (e) => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p))
-  ];
+  return bodyLineEl({ ...u.line, part: "result", color }, partPt(above, "result"), p, x, r.isSelected).id(key).on_size_change(p.sizeReport(key)).when(u.opacity !== null, (e) => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p));
 }
 
 // src/paint-icon.ts
@@ -29310,7 +29526,7 @@ function rowEl(r, p) {
   const isPressable = r.isSelectable && !isInert;
   const swap = m?.swap ?? null;
   const shown = swap?.from ?? r;
-  const x = rowColumns(r, p);
+  const x = rowColumns(r);
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`);
   const widestAge = shown.age === null ? undefined : p.heights.widthOf(widestAgeKey(r.id));
   const ageFit = ageFitOf(r, shown, widestAge, p);
@@ -29320,7 +29536,9 @@ function rowEl(r, p) {
   const beside = isAgeUnder ? [] : ageEls(r, shown, swap, p, widestAge ?? 0);
   const fill = ROW_FILL;
   const isMeasuring = ageFit === "measuring";
-  const line = h_flex20().id(`title ${r.id}`).items_start().when(!r.isAtEdge, (e) => e.child(r.icon ? iconEl(r, r.icon, t) : shownMark)).child(titleBoxEl(r, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p))))).when(ageFit !== null, (e) => e.child(widestWordEl(r, p))).when(shown.age !== null, (e) => e.child(widestAgeEl(r, p))).children(beside.map((a) => unseenWhile(isMeasuring, a)));
+  const isOtherTitle = isAnswerLine(shown) !== isAnswerLine(r);
+  const title = titleTextEl(isOtherTitle ? shown : r, p, titleColorOf(r, p));
+  const line = h_flex21().id(`title ${r.id}`).items_start().when(!r.isAtEdge, (e) => e.child(r.icon ? iconEl(r, r.icon, t) : shownMark)).child(titleBoxEl(r, unseenWhile(isMeasuring, swap?.isTitleSwapped ? swapFadeEl({ ...swap, ...swap.title }, title) : title))).when(ageFit !== null, (e) => e.child(widestWordEl(r, p))).when(shown.age !== null, (e) => e.child(widestAgeEl(r, p))).children(beside.map((a) => unseenWhile(isMeasuring, a)));
   const ageRoom = isAgeUnder ? (widestAge ?? 0) + INSET : 0;
   const place = { left: x.text, room: contentWidth(r, p) - x.text, ageRoom, age: under };
   const sourceLine = sourceLineEl(r, shown, swap, m, p, place, (el) => ageSwappedEl(swap, el));
@@ -29331,13 +29549,13 @@ function rowEl(r, p) {
   }, (el) => panelFadeEl(r, m, p, el));
   const titleOrSource = shown.source !== undefined && shown.isPlainSource ? "holdsUp" : "title";
   const titleEnd = lines.length > 0 ? "titleStatus" : titleOrSource;
-  return v_flex19().id(`row ${r.id}`).ml(fill.left).mr(fill.right).pl(p.edge - fill.left + r.depth * rowStep(r, p)).pr(p.edge - fill.right).py(padOf(r)).rounded(fill.radius).when(isPressable && !isOpen && r.icon !== undefined, (e) => e.accessibility_label(r.icon?.label ?? "")).when(isPressable, (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(hoverFillOf(t)))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, selectedFillOf(t)) : pressedFillOf(t))).on_click((e, cx) => {
+  return v_flex20().id(`row ${r.id}`).ml(fill.left).mr(fill.right).pl(p.edge - fill.left + r.depth * rowStep(r, p)).pr(p.edge - fill.right).py(padOf(r)).rounded(fill.radius).when(isPressable && !isOpen && r.icon !== undefined, (e) => e.accessibility_label(r.icon?.label ?? "")).when(isPressable, (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(hoverFillOf(t)))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, selectedFillOf(t)) : pressedFillOf(t))).on_click((e, cx) => {
     const isFold = isOpen || r.isCollapsed === true;
     if (p.takesClick(e, r.id))
       p.turnRow(r.id, { isOpen, isAll: isFold && e.modifiers.alt }, cx);
-  })).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex19().children(sourceLine ? [sourceLine] : []).child(v_flex19().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines.slice(0, 1)).children(undoLineEls(shown, m, p, x, isInert || shown !== r)).children(lines.slice(1)).children(over).children(panelEl(r, shown, m, p, x, isInert, titleEnd)))));
+  })).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex20().children(sourceLine ? [sourceLine] : []).child(v_flex20().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines.slice(0, 1)).children(undoLineEls(shown, m, p, x, isInert || shown !== r)).children(lines.slice(1)).children(over).children(panelEl(r, shown, m, p, x, isInert, titleEnd)))));
 }
-var titleBoxEl = (r, text) => h_flex20().id(`title text ${r.id}`).flex_1().min_w(0).items_start().child(text);
+var titleBoxEl = (r, text) => h_flex21().id(`title text ${r.id}`).flex_1().min_w(0).items_start().child(text);
 var widestWordEl = (r, p) => widthCopyEl(`widest word ${r.id}`, widestWordKey(r.id), r.title.split(/\s+/).join(`
 `), p);
 var widestAgeEl = (r, p) => widthCopyEl(`widest age ${r.id}`, widestAgeKey(r.id), WIDEST_AGES.join(`
@@ -29346,11 +29564,13 @@ var unseenWhile = (isUnseen, el) => isUnseen ? el.opacity(0) : el;
 function ageFitOf(r, shown, widestAge, p) {
   if (shown.age === null)
     return null;
+  if (isAnswerLine(r))
+    return "beside";
   const word = p.heights.widthOf(widestWordKey(r.id));
   const isOneLine = !isOpenRow2(r) && shortTitleOf(r, p.heights).isOneLine;
   if (word === undefined || widestAge === undefined)
     return isOneLine ? null : "measuring";
-  const titleRoom = contentWidth(r, p) - rowColumns(r, p).text;
+  const titleRoom = contentWidth(r, p) - rowColumns(r).text;
   return word > titleRoom - INSET - widestAge + 0.5 ? "under" : "beside";
 }
 var ageSwappedEl = (swap, el) => swap?.isAgeSwapped ? swapFadeEl(swap, el) : el.opacity(1).transition("opacity", { duration: ENTER_FADE_MS, easing: "ease-out" });
@@ -29368,7 +29588,7 @@ var swapFadeEl = (swap, el) => swap ? el.opacity(swap.opacity).transition("opaci
 
 // src/paint-choice.ts
 import { div as div40 } from "gpui-kit";
-import { h_flex as h_flex21, v_flex as v_flex20 } from "gpui-base";
+import { h_flex as h_flex22, v_flex as v_flex21 } from "gpui-base";
 function choiceEl(b, p, isInert) {
   const press = {
     id: b.id,
@@ -29381,8 +29601,8 @@ function choiceEl(b, p, isInert) {
   const line = div40().id(`choice press ${b.id}`).flex_1().min_w(0).px(FILL_PAD).mx(-FILL_PAD).py(padOf(b)).rounded(FILL_RADIUS).accessibility_label(b.title).when(!isInert, (e) => e.hover((s) => s.bg(hoverFillOf(p.t))).active((s) => s.bg(pressedFillOf(p.t))).on_click((e, cx) => {
     if (p.takesClick(e, foldOf(press.does)))
       p.press(press, cx, e.modifiers.alt);
-  })).child(titleEl(b, p, h_flex21().child(titleTextEl(b, p, p.t.foreground))));
-  return nestedEl(h_flex21(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge)).pl(p.edge).when(!isInert, (e) => e.on_hover((isOver, cx) => p.overNote(b.id, isOver, cx))).child(line);
+  })).child(titleEl(b, p, h_flex22().child(titleTextEl(b, p, p.t.foreground))));
+  return nestedEl(h_flex22(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge)).pl(p.edge).when(!isInert, (e) => e.on_hover((isOver, cx) => p.overNote(b.id, isOver, cx))).child(line);
 }
 function choiceReasonEl(b, p, isInert) {
   const key = `${b.id} field`;
@@ -29390,13 +29610,13 @@ function choiceReasonEl(b, p, isInert) {
   const opening = { isOpen: height > 0, startsAt: boxOpensAt(p, key, height, enterDelayMs(height)) };
   const field = b.field ? div40().w_full().pt(CONTROL_GAP).child(fieldEl(b.field, p, 0, isInert, opening, b.id)) : div40();
   const buttons = b.field === null ? b.buttons : [];
-  const text = v_flex20().flex_1().min_w(0).children(b.why === null ? [] : [div40().whitespace_normal().text_color(p.t.muted).child(b.why)]).children(b.feedback ? [feedbackEl(b.id, b.feedback, p)] : []).child(sizeEl(key, p, field).w_full()).children(buttons.length > 0 ? [buttonsEl(buttons, p, 0, isInert, CONTROL_GAP)] : []);
-  return nestedEl(h_flex21(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge)).pl(p.edge).items_start().when(!isInert, (e) => e.on_hover((isOver, cx) => p.overNote(b.id, isOver, cx))).child(text);
+  const text = v_flex21().flex_1().min_w(0).children(b.why === null ? [] : [div40().whitespace_normal().text_color(p.t.muted).child(b.why)]).children(b.feedback ? [feedbackEl(b.id, b.feedback, p)] : []).child(sizeEl(key, p, field).w_full()).children(buttons.length > 0 ? [buttonsEl(buttons, p, 0, isInert, CONTROL_GAP)] : []);
+  return nestedEl(h_flex22(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge)).pl(p.edge).items_start().when(!isInert, (e) => e.on_hover((isOver, cx) => p.overNote(b.id, isOver, cx))).child(text);
 }
 
 // src/paint-result.ts
 import { div as div41, image as image2 } from "gpui-kit";
-import { h_flex as h_flex22, v_flex as v_flex21 } from "gpui-base";
+import { h_flex as h_flex23, v_flex as v_flex22 } from "gpui-base";
 var OUTLINE_PT = 1;
 var cornerButtonEl = ({ buttons: [open] }, p, isInert) => div41().absolute().right(RESULT_BUTTON_INSET_PT - RESULT_BUTTON_RING_PT).bottom(RESULT_BUTTON_INSET_PT - RESULT_BUTTON_RING_PT).p(RESULT_BUTTON_RING_PT).rounded(BUTTON_H / 2 + RESULT_BUTTON_RING_PT).shadow_md().bg(p.t.background).child(buttonEl(open, p, isInert, false, p.t.background));
 function pictureEl(b, drawn, p, isInert) {
@@ -29411,18 +29631,18 @@ function pictureEl(b, drawn, p, isInert) {
   return div41().id(`result ${b.id}`).relative().flex_none().w(box.width + 2 * OUTLINE_PT).h(box.height + 2 * OUTLINE_PT).overflow_hidden().rounded(RESULT_PICTURE_RADIUS_PT).border_1().border_color(t.input).bg(t.raised).accessibility_label(open.label).when(canPress, (e) => e.hover((s) => s.border_color(t.muted)).active((s) => s.border_color(t.foreground)).on_click((e, cx) => {
     if (p.takesClick(e, null))
       p.press(open, cx, e.modifiers.alt);
-  })).child(h_flex22().size_full().items_center().justify_center().child(art)).child(cornerButtonEl(b, p, isInert));
+  })).child(h_flex23().size_full().items_center().justify_center().child(art)).child(cornerButtonEl(b, p, isInert));
 }
 function resultEl2(b, p, isInert) {
   const { note, picture } = b;
-  const shown = picture === null ? h_flex22().child(buttonEl(b.buttons[0], p, isInert)) : h_flex22().child(pictureEl(b, picture, p, isInert));
-  return nestedEl(v_flex21(), `indent ${b.id}`, 0, p, lineInsetOf(false)).pl(p.edge).child(shown).children(note === null ? [] : [lineEl(note.text, colorOf(p.t, note.tone), 0).pt(CONTROL_GAP)]);
+  const shown = picture === null ? h_flex23().child(buttonEl(b.buttons[0], p, isInert)) : h_flex23().child(pictureEl(b, picture, p, isInert));
+  return nestedEl(v_flex22(), `indent ${b.id}`, 0, p, lineInsetOf(false)).pl(p.edge).child(shown).children(note === null ? [] : [lineEl(note.text, colorOf(p.t, note.tone), 0).pt(CONTROL_GAP)]);
 }
 
 // src/paint-since.ts
 import { div as div42 } from "gpui-kit";
-import { h_flex as h_flex23, v_flex as v_flex22 } from "gpui-base";
-var sentenceEl = ({ mark, text }, t) => h_flex23().items_start().child(markEl(mark, t)).child(div42().flex_1().min_w(0).whitespace_normal().child(text));
+import { h_flex as h_flex24, v_flex as v_flex23 } from "gpui-base";
+var sentenceEl = ({ mark, text }, t) => h_flex24().items_start().child(markEl(mark, t)).child(div42().flex_1().min_w(0).whitespace_normal().child(text));
 function sinceEl(b, p, isInert) {
   const { t } = p;
   const { partEl } = partsOf4("since", b.id, null, p);
@@ -29430,19 +29650,19 @@ function sinceEl(b, p, isInert) {
   const inset = lineInsetOf(!b.isAtText);
   const canPress = toggle !== null && !isInert;
   const titleText = div42().min_w(0).whitespace_normal().child(b.title);
-  const titleLine = h_flex23().items_start().child(partEl("name", toggle === null ? titleText.text_color(t.muted) : titleText.font_semibold())).children(toggle === null ? [] : [foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert })]);
+  const titleLine = h_flex24().items_start().child(partEl("name", toggle === null ? titleText.text_color(t.muted) : titleText.font_semibold())).children(toggle === null ? [] : [foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert })]);
   const title = div42().id(`since ${b.id}`).px(p.edge).py(LIST_GAP).rounded(FILL_RADIUS).accessibility_label(b.title).when(canPress, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => {
     if (toggle !== null && p.takesClick(e, foldOf(toggle.does)))
       p.press(toggle, cx, e.modifiers.alt);
   })).child(slidEl(titleLine, `indent ${b.id} title`, inset, p));
-  const sentences = v_flex22().gap(SMALL_GAP).children(b.sentences.map((x) => sentenceEl(x, t))).children(b.later === null ? [] : [div42().text_color(t.muted).child(b.later)]);
-  return v_flex22().id(`since-note ${b.id}`).when(!isInert, (e) => e.on_hover((isOver, cx) => p.overNote(b.id, isOver, cx))).child(title).child(partEl("under", div42().when(b.sentences.length > 0, (e) => e.px(p.edge).pb(LIST_GAP).child(slidEl(sentences, `indent ${b.id} text`, inset, p)))));
+  const sentences = v_flex23().gap(SMALL_GAP).children(b.sentences.map((x) => sentenceEl(x, t))).children(b.later === null ? [] : [div42().text_color(t.muted).child(b.later)]);
+  return v_flex23().id(`since-note ${b.id}`).when(!isInert, (e) => e.on_hover((isOver, cx) => p.overNote(b.id, isOver, cx))).child(title).child(partEl("under", div42().when(b.sentences.length > 0, (e) => e.px(p.edge).pb(LIST_GAP).child(slidEl(sentences, `indent ${b.id} text`, inset, p)))));
 }
 
 // src/paint-blocks.ts
 function prEl(b, p, isInert) {
   const { t } = p;
-  const title = h_flex24().items_start().child(div43().flex_1().min_w(0).font_semibold().whitespace_normal().child(b.title)).when(!p.isNarrow, (e) => e.child(div43().flex_none().ml(INSET).text_color(t.muted).child(b.number)));
+  const title = h_flex25().items_start().child(div43().flex_1().min_w(0).font_semibold().whitespace_normal().child(b.title)).when(!p.isNarrow, (e) => e.child(div43().flex_none().ml(INSET).text_color(t.muted).child(b.number)));
   const statusParts = (l) => [
     ...p.isNarrow ? [div43().flex_none().text_color(t.muted).child(b.number)] : [],
     ...l.status ? [statusPartEl(l.status.text).text_color(colorOf(t, l.status.tone))] : [],
@@ -29454,11 +29674,11 @@ function prEl(b, p, isInert) {
     result: (f) => feedbackEl(b.id, f, p)
   });
   const warning = warningBoxEl(b.id, b.warning, p, (text) => lineEl(text, colorOf(t, "error"), 0).pt(CONTROL_GAP));
-  return v_flex23().pl(p.edge).pr(p.edge).child(sizeEl(prHeadId(b.id), p, title)).child(prStatusEl(b, p, (l) => div43().pt(INSIDE_GAP).child(partedEl(statusParts(l), t.muted)))).children([...tail.slice(0, 1), warning, ...tail.slice(1)]);
+  return v_flex24().pl(p.edge).pr(p.edge).child(sizeEl(prHeadId(b.id), p, title)).child(prStatusEl(b, p, (l) => div43().pt(INSIDE_GAP).child(partedEl(statusParts(l), t.muted)))).children([...tail.slice(0, 1), warning, ...tail.slice(1)]);
 }
 function textLineEl(b, p, isInert) {
   const { t } = p;
-  return v_flex23().pl(p.edge).pr(p.edge).child(warningBoxEl(b.id, b.warning ?? null, p, (text) => lineEl(text, colorOf(t, "error"), 0).pb(LIST_GAP))).child(h_flex24().gap(CONTROL_GAP).items_center().when(b.areButtonsFirst !== true, (e) => e.child(div43().flex_1().min_w(0).whitespace_normal().child(b.text ?? ""))).when(b.buttons.length > 0, (e) => e.child(h_flex24().flex_none().gap(CONTROL_GAP).children(lineEndButtonEls(b.buttons, p, isInert, FILL_PAD))))).when(b.under !== null, (e) => e.child(lineEl(b.under ?? "", t.muted, 0))).when(b.feedback !== null, (e) => e.child(feedbackEl(b.id, b.feedback, p)));
+  return v_flex24().pl(p.edge).pr(p.edge).child(warningBoxEl(b.id, b.warning ?? null, p, (text) => lineEl(text, colorOf(t, "error"), 0).pb(LIST_GAP))).child(h_flex25().gap(CONTROL_GAP).items_center().when(b.areButtonsFirst !== true, (e) => e.child(div43().flex_1().min_w(0).whitespace_normal().child(b.text ?? ""))).when(b.buttons.length > 0, (e) => e.child(h_flex25().flex_none().gap(CONTROL_GAP).children(lineEndButtonEls(b.buttons, p, isInert, FILL_PAD))))).when(b.under !== null, (e) => e.child(lineEl(b.under ?? "", t.muted, 0))).when(b.feedback !== null, (e) => e.child(feedbackEl(b.id, b.feedback, p)));
 }
 function countEls(b, left, p) {
   const fade = countFade(b.count, left, p.now);
@@ -29473,13 +29693,13 @@ function headingEl(b, p, isInert) {
     return labelEl2(b, p, isInert);
   const { t } = p;
   if (b.aside !== undefined)
-    return h_flex24().flex_wrap().justify_between().gap_x(INSET).pl(p.edge).pr(p.edge).child(div43().flex_none().font_semibold().child(b.text)).child(div43().flex_none().font_family(p.mono).text_color(t.muted).child(b.aside));
-  const buttons = h_flex24().flex_none().gap(CONTROL_GAP).items_center().children(lineEndButtonEls(b.buttons, p, isInert, FILL_PAD));
-  return h_flex24().pl(p.edge).pr(p.edge).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).child(div43().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div43().flex_1()).when(b.result !== undefined, (e) => e.child(div43().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div43().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
+    return h_flex25().flex_wrap().justify_between().gap_x(INSET).pl(p.edge).pr(p.edge).child(div43().flex_none().font_semibold().child(b.text)).child(div43().flex_none().font_family(p.mono).text_color(t.muted).child(b.aside));
+  const buttons = h_flex25().flex_none().gap(CONTROL_GAP).items_center().children(lineEndButtonEls(b.buttons, p, isInert, FILL_PAD));
+  return h_flex25().pl(p.edge).pr(p.edge).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).child(div43().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div43().flex_1()).when(b.result !== undefined, (e) => e.child(div43().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div43().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
 }
 function namedFoldEl(text, chevron, color) {
   const words = text.split(" ").filter((word) => word);
-  return h_flex24().flex_wrap().min_w(0).children([
+  return h_flex25().flex_wrap().min_w(0).children([
     ...wordEls(words.slice(0, -1).join(" "), color),
     lastWordEl(statusPartEl(words.at(-1) ?? "").text_color(color), [chevron])
   ]);
@@ -29496,11 +29716,11 @@ function foldEl(b, p, isInert) {
   };
   const chevron = foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert });
   const text = namedFoldEl(b.text, chevron, b.isPlain ? t.foreground : t.muted);
-  const line = h_flex24().id(`fold press ${b.id}`).min_w(0).items_start().px(FILL_PAD).mx(-FILL_PAD).rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => {
+  const line = h_flex25().id(`fold press ${b.id}`).min_w(0).items_start().px(FILL_PAD).mx(-FILL_PAD).rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => {
     if (p.takesClick(e, foldOf(press.does)))
       p.press(press, cx, e.modifiers.alt);
   })).child(text);
-  return nestedEl(h_flex24(), `fold ${b.id}`, b.depth, p, lineInsetOf(b.isAtEdge === true)).pl(p.edge).py(padOf(b)).when(b.id === DECIDED_ID && !isInert, (e) => e.on_hover((isOver, cx) => p.overNote(b.id, isOver, cx))).items_start().child(line);
+  return nestedEl(h_flex25(), `fold ${b.id}`, b.depth, p, lineInsetOf(b.isAtEdge === true)).pl(p.edge).py(padOf(b)).when(b.id === DECIDED_ID && !isInert, (e) => e.on_hover((isOver, cx) => p.overNote(b.id, isOver, cx))).items_start().child(line);
 }
 function blockEl(b, p) {
   const { t } = p;
@@ -32296,6 +32516,49 @@ class ListSends {
   }
 }
 
+// src/put-off-rows.ts
+function askedOn(id, { summaries, terminals }) {
+  const terminal = terminals.find((t) => id === `scoped-blocked ${t.address}`);
+  if (terminal)
+    return terminal.isBlocked ? String(terminal.stateSince) : null;
+  for (const { sessionKey, asks, findings, delegates } of summaries) {
+    const isOwn = (row) => id === `scoped:${sessionKey}/${row.id}`;
+    const ask = asks.find(isOwn);
+    if (ask)
+      return JSON.stringify([saidBy({ ask }), ask.kind === "pr" ? null : ask.at]);
+    const finding = findings.find(isOwn);
+    if (finding)
+      return JSON.stringify([finding.title, finding.detail, finding.at]);
+    const isHelper = (d) => id === `scoped-blocked ${sessionKey} ${d.ref ?? d.name}`;
+    if (delegates.some((d) => d.status === "blocked" && isHelper(d)))
+      return "blocked";
+  }
+  return null;
+}
+var isOfSession = (id, sessionKey) => id.startsWith(`scoped:${sessionKey}/`) || id.startsWith(`scoped-blocked ${sessionKey} `);
+
+class PutOffRows {
+  asked = new Map;
+  passing = null;
+  listed = { summaries: [], terminals: [] };
+  add(id) {
+    this.asked.set(id, askedOn(id, this.listed));
+    this.passing = id;
+  }
+  settle(collapsed, listed) {
+    this.listed = listed;
+    for (const [id, was] of this.asked) {
+      if (listed.unread.some((key) => isOfSession(id, key)))
+        continue;
+      const isSame = askedOn(id, listed) === was;
+      if (!isSame)
+        collapsed.delete(id);
+      if (!isSame || !collapsed.has(id))
+        this.asked.delete(id);
+    }
+  }
+}
+
 // src/row-inputs.ts
 function sessionInputs({ summaries, degraded, unread, terminals, tree, followedKey, same, rowless }, provider, settled) {
   const sessions = new Map;
@@ -32381,6 +32644,7 @@ var INPUTS = {
   heldOwnRow: replaced2,
   typing: replaced2,
   collapsedRows: setOf,
+  passing: replaced2,
   optionsShown: setOf,
   expandedFolds: setOf,
   shownOrder: items,
@@ -32785,6 +33049,11 @@ function alwaysShownRows(view, { typing, pressErrors = new Map, broughtBack, loo
   };
   return new Set([...view.asks.filter(mayBeLost).map(scopedAskId), ...broughtBack ?? [], ...typing ? [typing] : []]);
 }
+var isPassed = ({
+  passing = null,
+  selectedKey,
+  collapsedRows
+}) => passing !== null && passing === selectedKey && collapsedRows?.has(passing) === true;
 var hasStop = (items, id) => items.some((i) => i.stop !== null && i.id === id);
 function rowToOpen(view, projects, o) {
   const { selectedKey, lookup, shownOrder = [], expandedFolds } = o;
@@ -32794,7 +33063,7 @@ function rowToOpen(view, projects, o) {
   const rows = projects.flatMap((p) => p.goals.flatMap((g) => [...g.rows, ...g.more]));
   const at = rows.findIndex((r) => r.id === selectedKey);
   const selected = rows[at];
-  if (selected && isOpenRow(selected))
+  if (selected && isOpenRow(selected) && !isPassed(o))
     return selected.id;
   const stillAsked = new Set(o.view.asks.map(scopedAskId));
   const waits = scopedWaits(rows.map((r) => r.id), { ...o, view });
@@ -32803,7 +33072,8 @@ function rowToOpen(view, projects, o) {
   const lastPlace = shownOrder.findIndex((place) => place.id === selectedKey);
   const before = new Set(shownOrder.slice(0, Math.max(0, lastPlace)).map((place) => place.id));
   const index = selected ? at : rows.filter((r) => before.has(r.id)).length;
-  return nextInRun(waits.map((w) => ({ ...w, isWaiting: open.has(w.id) })), index);
+  const next = nextInRun(waits.map((w) => ({ ...w, isWaiting: open.has(w.id) })), index);
+  return next ?? (selected && isOpenRow(selected) ? selected.id : null);
 }
 var NO_WORDS2 = String.fromCharCode(160);
 var readingScreen = (unreadSessions) => ({
@@ -32848,7 +33118,7 @@ function drawAllScreen(o) {
   const items = projectsItems(projects, expandedFolds);
   const hasNothingLine = scopedNothingText(view, PROJECTS_COPY.clear) !== null && !projects.some((p) => p.isOpen);
   const unsentLines = hasNothingLine ? unsentBlocks(live, selectedKey) : [];
-  const isShown = isOnLine(unsentLines, selectedKey) || hasStop(items, selectedKey);
+  const isShown = !isPassed(o) && (isOnLine(unsentLines, selectedKey) || hasStop(items, selectedKey));
   const effectiveSelected = isShown ? selectedKey : page.pickedId;
   const ui = {
     selectedKey: effectiveSelected,
@@ -33013,7 +33283,8 @@ function drawRows(inputs, clock) {
   let everySession = null;
   const every = () => everySession ??= scopedViewOf(held, { kind: "all" }, settled);
   const render = (selectedKey) => {
-    const { collapsedRows, optionsShown, expandedFolds, shownOrder, isOpening, pressErrors, typing, drafts } = inputs;
+    const { collapsedRows, passing, optionsShown, expandedFolds, shownOrder, isOpening } = inputs;
+    const { pressErrors, typing, drafts } = inputs;
     const { ownRow, heldOwnRow, broughtBack, still, pressedRows, placing, firstReadsUntil } = inputs;
     const screen = {
       view,
@@ -33021,6 +33292,7 @@ function drawRows(inputs, clock) {
       resumeAll,
       selectedKey,
       collapsedRows,
+      passing,
       optionsShown,
       expandedFolds,
       shownOrder,
@@ -33058,7 +33330,7 @@ function drawRows(inputs, clock) {
   const isDrawn = selectedKey !== null && rowIds.includes(selectedKey);
   const isGone = selectedKey !== null && !isDrawn && lastRowIds.includes(selectedKey);
   const isRun = scope.kind === "all";
-  const goneKey = isGone && !isRun ? selectedKey : null;
+  const goneKey = (isGone || isPassed(inputs)) && !isRun ? selectedKey : null;
   const keyAfter = (gone) => {
     const { collapsedRows, pressErrors } = inputs;
     const waits = scopedWaits(lastRowIds, { view: first.still?.view ?? view, lookup, collapsedRows, pressErrors });
@@ -33382,6 +33654,7 @@ class ScopedList {
   shownOrder = [];
   isOpening = true;
   collapsedRows = new Set;
+  putOff = new PutOffRows;
   optionsShown = new Set;
   typing = null;
   typingHint = null;
@@ -33433,6 +33706,7 @@ class ScopedList {
   }
   moved(isPress = false) {
     this.moves += 1;
+    this.putOff.passing = null;
     this.settled.use(Date.now());
     this.host.onMoved(isPress);
   }
@@ -33578,6 +33852,14 @@ class ScopedList {
     this.moved();
     cx.notify();
   }
+  putOffRow(id, cx) {
+    this.clearTyping();
+    this.collapsedRows.add(id);
+    this.selectedKey = id;
+    this.moved();
+    this.putOff.add(id);
+    cx.notify();
+  }
   apply(event, cx) {
     if (event.type === "close-field")
       this.closeField(event.isDiscard, cx);
@@ -33608,11 +33890,14 @@ class ScopedList {
       return;
     }
     if (does.is === "view" && "showOptions" in does.change) {
-      this.optionsShown.add(does.change.showOptions);
+      for (const { id, isShown } of does.change.showOptions)
+        isShown ? this.optionsShown.add(id) : this.optionsShown.delete(id);
       this.moved();
       cx.notify();
       return;
     }
+    if (does.is === "view" && "putOff" in does.change)
+      return this.putOffRow(does.change.putOff, cx);
     if (button.id === NEW_ROWS_ID)
       return this.placeNewRows(rows, cx);
     if (button.id === RESUME_ALL_ID) {
@@ -33733,6 +34018,7 @@ class ScopedList {
     const { pressErrors, localResults, drafts } = this;
     const lastProjects = this.drawn.projects;
     dropPassed(localResults);
+    this.putOff.settle(collapsedRows, listed.listed);
     const now = Date.now();
     const still = scope.kind === "all" ? this.still.inputs(shownOrder, sessions.unread, now) : { ...NO_STILL, firstReadsUntil: this.still.waitsUntil(lastProjects.isHeld, sessions.unread, now) };
     return {
@@ -33743,6 +34029,7 @@ class ScopedList {
       heldOwnRow: this.drawn.heldOwnRow,
       typing,
       collapsedRows,
+      passing: this.putOff.passing,
       optionsShown,
       expandedFolds,
       shownOrder,
@@ -34021,7 +34308,7 @@ import { div as div50 } from "gpui-kit";
 
 // src/paint-points-art.ts
 import { div as div45, image as image3 } from "gpui-kit";
-import { v_flex as v_flex24 } from "gpui-base";
+import { v_flex as v_flex25 } from "gpui-base";
 
 // src/point-layers.ts
 var LAYER_FADE_MS = 180;
@@ -34266,22 +34553,22 @@ function pictureEl2(key, { path, small, size, edge }, { art }) {
   const { width, height, isScrolled } = fitIn(size, art);
   const box = div45().relative().flex_none().w(width).h(height).when(edge !== null, (e) => e.child(image3(small).absolute().left(SMALL_INSET).top(SMALL_INSET).w(width - 2 * SMALL_INSET).h(height - 2 * SMALL_INSET))).child(image3(path).absolute().left(0).top(0).w(width).h(height));
   if (isScrolled)
-    return room.child(v_flex24().id(`scroll ${key}`).size_full().overflow_y_scroll().items_center().child(box));
-  return room.child(v_flex24().size_full().items_center().justify_center().child(box));
+    return room.child(v_flex25().id(`scroll ${key}`).size_full().overflow_y_scroll().items_center().child(box));
+  return room.child(v_flex25().size_full().items_center().justify_center().child(box));
 }
 function wordsEl(art, { art: room }, t) {
   const width = room.width * WORDS_WIDTH;
   const sizes = wordSizes(art, { width, height: room.height });
   const { ink } = inkOver(art, t);
   const lineEl = (text, size, line) => div45().w_full().text_size(size).line_height(`${Math.round(size * line)}px`).whitespace_normal().child(text);
-  return div45().absolute().left(0).top(BAR_H).w(room.width).h(room.height).child(v_flex24().id(`scroll ${art.key}`).size_full().overflow_y_scroll().items_center().child(v_flex24().flex_none().w(width).min_h(room.height).justify_center().gap(Math.round(sizes.text * 0.8)).text_color(ink).when(art.number !== null, (e) => e.child(lineEl(String(art.number), sizes.text, WORDS_LINE.text).text_color(t.muted))).child(lineEl(art.name, sizes.name, WORDS_LINE.name).font_weight(700)).when(art.text.trim() !== "", (e) => e.child(lineEl(art.text, sizes.text, WORDS_LINE.text).opacity(0.75))).when(art.why !== null, (e) => e.child(lineEl(art.why ?? "", 14, 1.45).text_color(t.muted)))));
+  return div45().absolute().left(0).top(BAR_H).w(room.width).h(room.height).child(v_flex25().id(`scroll ${art.key}`).size_full().overflow_y_scroll().items_center().child(v_flex25().flex_none().w(width).min_h(room.height).justify_center().gap(Math.round(sizes.text * 0.8)).text_color(ink).when(art.number !== null, (e) => e.child(lineEl(String(art.number), sizes.text, WORDS_LINE.text).text_color(t.muted))).child(lineEl(art.name, sizes.name, WORDS_LINE.name).font_weight(700)).when(art.text.trim() !== "", (e) => e.child(lineEl(art.text, sizes.text, WORDS_LINE.text).opacity(0.75))).when(art.why !== null, (e) => e.child(lineEl(art.why ?? "", 14, 1.45).text_color(t.muted)))));
 }
 function innerEl(art, layout, t, isWaitTold) {
   if (art.is === "picture")
     return pictureEl2(art.key, art.picture, layout);
   if (art.is === "words")
     return wordsEl(art, layout, t);
-  return v_flex24().size_full().items_center().justify_center().text_size(14).text_color(t.muted).when(isWaitTold, (e) => e.child("Getting the picture…"));
+  return v_flex25().size_full().items_center().justify_center().text_size(14).text_color(t.muted).when(isWaitTold, (e) => e.child("Getting the picture…"));
 }
 function pointsArtEl({ layers, layout, t, isAtOnce, isWaitTold, open }) {
   const height = layout.height - layout.bandHeight;
@@ -34290,11 +34577,11 @@ function pointsArtEl({ layers, layout, t, isAtOnce, isWaitTold, open }) {
 
 // src/paint-points-band.ts
 import { div as div47, image as image4 } from "gpui-kit";
-import { Textarea as Textarea3, h_flex as h_flex26, v_flex as v_flex25 } from "gpui-base";
+import { Textarea as Textarea3, h_flex as h_flex27, v_flex as v_flex26 } from "gpui-base";
 
 // src/paint-points-parts.ts
 import { div as div46 } from "gpui-kit";
-import { h_flex as h_flex25 } from "gpui-base";
+import { h_flex as h_flex26 } from "gpui-base";
 var OUT_OPACITY = 0.35;
 var EDGE_SHARE = 0.3;
 function pillFills({ ink, paper }, isFilled, isOn) {
@@ -34311,7 +34598,7 @@ function pillFills({ ink, paper }, isFilled, isOn) {
 }
 function pillEl({ id, label, tip, isFilled = false, isPlain = false, isOn = false, maxW, press }, { ink, paper }) {
   const fills = pillFills({ ink, paper }, isFilled, isOn);
-  const el = h_flex25().id(id).flex_none().h(PILL_H).px(isPlain ? 12 : 15).items_center().justify_center().rounded_full().border_1().border_color(isFilled ? ink : isPlain ? paper : mixInto(ink, paper, EDGE_SHARE)).when(isFilled || isOn, (e) => e.bg(fills.rest)).text_color(isFilled ? paper : ink).text_size(TEXT).font_weight(500).whitespace_nowrap().accessibility_label(label).when(tip !== undefined, (e) => e.tooltip(tip ?? "")).when(maxW === undefined, (e) => e.child(label)).when(maxW !== undefined, (e) => e.flex_shrink_1().min_w(0).max_w(maxW ?? 0).child(div46().min_w(0).truncate().child(label)));
+  const el = h_flex26().id(id).flex_none().h(PILL_H).px(isPlain ? 12 : 15).items_center().justify_center().rounded_full().border_1().border_color(isFilled ? ink : isPlain ? paper : mixInto(ink, paper, EDGE_SHARE)).when(isFilled || isOn, (e) => e.bg(fills.rest)).text_color(isFilled ? paper : ink).text_size(TEXT).font_weight(500).whitespace_nowrap().accessibility_label(label).when(tip !== undefined, (e) => e.tooltip(tip ?? "")).when(maxW === undefined, (e) => e.child(label)).when(maxW !== undefined, (e) => e.flex_shrink_1().min_w(0).max_w(maxW ?? 0).child(div46().min_w(0).truncate().child(label)));
   if (press === null)
     return el.opacity(OUT_OPACITY).disabled(true);
   return el.hover((s) => s.bg(fills.hover)).active((s) => s.bg(fills.held)).on_click(press);
@@ -34346,8 +34633,8 @@ function thumbEl(point, i, band, box) {
   const ringed = div47().p(RING.gap).border_2().border_color(isShown ? t.foreground : t.background).rounded(9).child(div47().id(`thumb picture ${point.name}`).relative().w(box.width).h(box.height).rounded(5).overflow_hidden().border_1().border_color(mixInto(t.foreground, t.background, THUMB_EDGE)).opacity(isShown ? 1 : OTHER_OPACITY).hover((s) => s.opacity(1)).child(thumbInnerEl(thumbOf(point), point.name, box, t)));
   return div47().id(`thumb ${point.name}`).relative().flex_none().accessibility_label(label).tooltip(point.name).child(ringed).when(mark !== null, (e) => mark ? e.child(badgeEl(mark.sign, colorOf(t, mark.tone), t.background)) : e).on_click(acts.on([{ type: "point-show", name: point.name }]));
 }
-var stripEl = (band, box) => h_flex26().absolute().left(band.layout.middle.left).bottom(band.layout.middle.bottom).w(band.layout.middle.width).h(band.layout.middle.height).items_center().justify_center().gap(THUMB_GAP).children(band.page.points.map((p, i) => thumbEl(p, i, band, box)));
-var fieldEl2 = (state, { layout, t, acts }) => h_flex26().id("points comment").absolute().left(layout.field.left).bottom(layout.field.bottom).w(layout.field.width).min_h(FIELD_H).items_end().rounded(10).border_1().border_color(t.input).bg(flatten(t.raised, t.background)).text_size(14).line_height("20px").child(div47().flex_1().min_w(0).pl(14).pr(8).py(9).child(Textarea3.new(state).w_full())).child(div47().flex_none().p(4).child(pillEl({
+var stripEl = (band, box) => h_flex27().absolute().left(band.layout.middle.left).bottom(band.layout.middle.bottom).w(band.layout.middle.width).h(band.layout.middle.height).items_center().justify_center().gap(THUMB_GAP).children(band.page.points.map((p, i) => thumbEl(p, i, band, box)));
+var fieldEl2 = (state, { layout, t, acts }) => h_flex27().id("points comment").absolute().left(layout.field.left).bottom(layout.field.bottom).w(layout.field.width).min_h(FIELD_H).items_end().rounded(10).border_1().border_color(t.input).bg(flatten(t.raised, t.background)).text_size(14).line_height("20px").child(div47().flex_1().min_w(0).pl(14).pr(8).py(9).child(Textarea3.new(state).w_full())).child(div47().flex_none().p(4).child(pillEl({
   id: "points done",
   label: "Done",
   tip: "Done (Enter)",
@@ -34357,9 +34644,9 @@ var fieldEl2 = (state, { layout, t, acts }) => h_flex26().id("points comment").a
 function sidesEl({ page, t, acts }) {
   const sideEl = (label, isBefore) => {
     const isShown = page.isBefore === isBefore;
-    return h_flex26().id(`points ${label}`).h(PILL_H - 6).px(11).items_center().rounded_full().text_size(13).font_weight(500).text_color(isShown ? t.background : t.foreground).when(isShown, (e) => e.bg(t.foreground)).when(!isShown, (e) => e.hover((s) => s.bg(hoverFillOf(t))).active((s) => s.bg(pressedFillOf(t)))).accessibility_label(label).tooltip(`${label} (B)`).child(label).on_click(acts.on([{ type: "point-flip", isBefore }], "sides"));
+    return h_flex27().id(`points ${label}`).h(PILL_H - 6).px(11).items_center().rounded_full().text_size(13).font_weight(500).text_color(isShown ? t.background : t.foreground).when(isShown, (e) => e.bg(t.foreground)).when(!isShown, (e) => e.hover((s) => s.bg(hoverFillOf(t))).active((s) => s.bg(pressedFillOf(t)))).accessibility_label(label).tooltip(`${label} (B)`).child(label).on_click(acts.on([{ type: "point-flip", isBefore }], "sides"));
   };
-  return h_flex26().flex_none().h(PILL_H).px(2).items_center().rounded(PILL_H / 2).border_1().border_color(t.input).child(sideEl("Before", true)).child(sideEl("After", false));
+  return h_flex27().flex_none().h(PILL_H).px(2).items_center().rounded(PILL_H / 2).border_1().border_color(t.input).child(sideEl("Before", true)).child(sideEl("After", false));
 }
 function answersEl({ page, t, acts }, inks) {
   const point = page.points[page.at];
@@ -34380,7 +34667,7 @@ function pointsBandEl(band) {
   const { controls, thumb } = layout;
   const inks = { ink: t.foreground, paper: flatten(t.background, t.background) };
   const hasSides = Boolean(page.points[page.at]?.before);
-  return v_flex25().id("points band").absolute().left(0).bottom(0).w_full().h(layout.bandHeight).bg(inks.paper).when(field === null && thumb !== null, (e) => thumb ? e.child(stripEl(band, thumb)) : e).child(h_flex26().absolute().right(BAND_EDGE).bottom(controls.bottom).w(controls.width).h(controls.height).items_center().justify_end().gap(8).when(hasSides, (e) => e.child(sidesEl(band))).when(opening !== null, (e) => opening ? e.child(pillEl({
+  return v_flex26().id("points band").absolute().left(0).bottom(0).w_full().h(layout.bandHeight).bg(inks.paper).when(field === null && thumb !== null, (e) => thumb ? e.child(stripEl(band, thumb)) : e).child(h_flex27().absolute().right(BAND_EDGE).bottom(controls.bottom).w(controls.width).h(controls.height).items_center().justify_end().gap(8).when(hasSides, (e) => e.child(sidesEl(band))).when(opening !== null, (e) => opening ? e.child(pillEl({
     id: "points open",
     label: opening.button.label,
     maxW: OPEN_MAX_W,
@@ -34391,14 +34678,14 @@ var pointsFieldEl = (band) => band.field ? [fieldEl2(band.field, band)] : [];
 
 // src/paint-points-bar.ts
 import { div as div48 } from "gpui-kit";
-import { h_flex as h_flex27 } from "gpui-base";
+import { h_flex as h_flex28 } from "gpui-base";
 function pointsBarEl(page, left, inks, acts) {
   const { title, note, allGood, send } = page;
   const sendEl = (id, s, isFilled) => {
     const press = s.press && acts.press(button(id, s.label, "primary", { is: "press", press: s.press, effects: [], kind: null }));
     return pillEl({ id, label: s.label, isFilled, press }, inks);
   };
-  return h_flex27().absolute().left(0).top(0).w_full().h(BAR_H).pl(left).pr(14).gap(8).items_center().text_color(inks.ink).child(pillEl({
+  return h_flex28().absolute().left(0).top(0).w_full().h(BAR_H).pl(left).pr(14).gap(8).items_center().text_color(inks.ink).child(pillEl({
     id: "points back",
     label: "‹ Back",
     tip: "Back (Esc)",
@@ -34409,21 +34696,21 @@ function pointsBarEl(page, left, inks, acts) {
 
 // src/paint-points-caption.ts
 import { div as div49 } from "gpui-kit";
-import { h_flex as h_flex28, v_flex as v_flex26 } from "gpui-base";
+import { h_flex as h_flex29, v_flex as v_flex27 } from "gpui-base";
 var PAD_Y = 4;
 var ZOOM_SLACK = 0.5;
 var FADE_H = 18;
 function lineEl3(line, t) {
   const color = line.tone === "changed" ? colorOf(t, "needsYou") : line.tone === "error" ? colorOf(t, "error") : supportingOf(t);
   const words = div49().text_color(color).whitespace_normal().child(line.text);
-  return line.isComment ? h_flex28().items_start().child(responseArrowEl(color)).child(words.flex_1().min_w(0)) : words;
+  return line.isComment ? h_flex29().items_start().child(responseArrowEl(color)).child(words.flex_1().min_w(0)) : words;
 }
 function pointsCaptionEl({ key, number, name, lines, height, layout, t, measured }) {
   const { width, bottom, height: room } = layout.caption;
   const isLonger = height !== null && height > room + ZOOM_SLACK;
   const paper = flatten(t.background, t.background);
-  const words = v_flex26().id("points words").w_full().flex_none().min_h(room).justify_center().pl(BAND_EDGE).pr(8).pt(PAD_Y).pb(isLonger ? FADE_H : PAD_Y).text_size(14).line_height("20px").when(name !== null, (e) => e.child(h_flex28().items_start().gap(9).pb(2).text_size(16).line_height("22px").when(number !== null, (n) => n.child(div49().flex_none().text_color(t.muted).child(String(number)))).child(div49().min_w(0).font_weight(600).text_color(t.foreground).whitespace_normal().child(name ?? "")))).children(lines.map((l) => lineEl3(l, t))).on_size_change(measured);
-  return div49().id("points caption").absolute().left(0).bottom(bottom).w(width + BAND_EDGE).h(room).overflow_hidden().bg(paper).child(v_flex26().id(`points words ${key}`).size_full().overflow_y_scroll().child(words)).when(isLonger, (e) => e.child(edgeFade(t.background, false).id("points words fade").absolute().left(0).right(0).bottom(0).h(FADE_H)));
+  const words = v_flex27().id("points words").w_full().flex_none().min_h(room).justify_center().pl(BAND_EDGE).pr(8).pt(PAD_Y).pb(isLonger ? FADE_H : PAD_Y).text_size(14).line_height("20px").when(name !== null, (e) => e.child(h_flex29().items_start().gap(9).pb(2).text_size(16).line_height("22px").when(number !== null, (n) => n.child(div49().flex_none().text_color(t.muted).child(String(number)))).child(div49().min_w(0).font_weight(600).text_color(t.foreground).whitespace_normal().child(name ?? "")))).children(lines.map((l) => lineEl3(l, t))).on_size_change(measured);
+  return div49().id("points caption").absolute().left(0).bottom(bottom).w(width + BAND_EDGE).h(room).overflow_hidden().bg(paper).child(v_flex27().id(`points words ${key}`).size_full().overflow_y_scroll().child(words)).when(isLonger, (e) => e.child(edgeFade(t.background, false).id("points words fade").absolute().left(0).right(0).bottom(0).h(FADE_H)));
 }
 
 // src/points-caption.ts

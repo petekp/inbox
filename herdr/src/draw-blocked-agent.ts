@@ -2,6 +2,7 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { PageBlockedAgent } from '../../core/view/coordinator-page'
 import type { RowBlock } from './blocks'
 import { button, GO_THERE } from './blocks'
+import { controlLines } from './control-lines'
 import { FROM_NOWHERE } from '../../core/view/scoped-from'
 import { fromLines } from './draw-scoped-buttons'
 import type { PageRows } from './draw-scoped-rows'
@@ -34,6 +35,10 @@ export function blockedAgentBlock(
       preconditions: [],
       focusTerminal: terminal,
     })
+  const controls = controlLines(
+    isOpen && terminal ? [button(buttonId, GO_THERE, 'normal', { is: 'focusTerminal' })] : [],
+    { id, kind: 'plain', isTyping: false, isShown: () => false, reasons: [], canPutOff: isOpen },
+  )
   const isStartedElsewhere = startedBy !== null && startedBy.sessionKey !== holderKey
   const from = isStartedElsewhere ? startedBy.from : FROM_NOWHERE
 
@@ -56,8 +61,9 @@ export function blockedAgentBlock(
     body: [
       ...(isOpen && under === null ? fromLines(from, openLead) : []),
       ...(isOpen && agent.summary ? [{ part: 'context' as const, text: agent.summary, tone: 'muted' as const }] : []),
+      ...controls.body,
     ],
-    buttons: isOpen && terminal ? [button(buttonId, GO_THERE, 'normal', { is: 'focusTerminal' })] : [],
+    buttons: controls.buttons,
     field: null,
   }
 }

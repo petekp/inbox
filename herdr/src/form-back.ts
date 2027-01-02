@@ -9,8 +9,6 @@ const panelLinesOf = (r: RowBlock): string =>
     r.buttons.map(b => [b.id, b.label]),
     r.field !== null,
     r.warning ?? null,
-    r.connector ?? null,
-    r.sideBySide ?? null,
   ])
 
 /**

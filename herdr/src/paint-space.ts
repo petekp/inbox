@@ -72,14 +72,18 @@ export function fitEl(key: string, p: Paint, el: Element, isPaneSized = false): 
  * side so the open title's pill is whole when nothing follows the title on its line. An opening title's
  * lower lines fade in once its box is nearly open, and a closing title's fade out before the box shrinks (`stepTitle`). In a draw that takes heights at once, the title box takes its content's height, as the row's box
  * does, unless the title of a row that is not open is moving between its forms, whose box holds the move's height.
+ * A title that changes with its row's other lines (`isTitleSwapped`) takes its new height at once, while none of them
+ * shows, so the lines under it come in at their places.
  */
 export function titleEl(r: TitledBlock, p: Paint, el: Element): Element {
   const key = titleId(r.id)
-  const isTitleMoving = (p.motion.get(r.id)?.title ?? null) !== null
+  const m = p.motion.get(r.id)
+  const isTitleMoving = (m?.title ?? null) !== null
+  const isSwappedIn = m?.swap?.isTitleSwapped === true && m.swap.from === null
   const isTakenAtOnce = p.isAtOnce(key) && (isTitleOpen(r) || !isTitleMoving)
   const height = isTakenAtOnce ? undefined : titleHeightOf(r, p)
 
-  return springBox(`fit ${key}`, height)
+  return springBox(`fit ${key}`, height, isSwappedIn)
     .mx(-TEXT_PILL_PAD_X)
     .px(TEXT_PILL_PAD_X)
     .child(sizeEl(key, p, el))

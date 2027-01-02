@@ -96,7 +96,7 @@ export function layout(
     }
     const sprung = n.id !== null && n.springs.has('height') ? shown(n.id) : undefined
     const natural = pt + content + (n.style.pb ?? 0) + lineBelow
-    const height = sprung ?? n.style.h ?? Math.min(natural, n.style.maxH ?? Infinity)
+    const height = sprung ?? n.style.h ?? Math.max(n.style.minH ?? 0, Math.min(natural, n.style.maxH ?? Infinity))
     const isSet = sprung !== undefined || n.style.h !== undefined || n.style.maxH !== undefined
     placed.set(n, { top, height })
     if (isOver) {

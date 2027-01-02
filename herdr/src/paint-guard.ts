@@ -50,7 +50,7 @@ const sideReach = (first: Button) => ({
 })
 
 /** How strong a locked button draws. */
-const LOCKED_OPACITY = 0.45
+const LOCKED_OPACITY = 0.7
 
 /** Names a button's fade for what the button does. The button's own id counts those before it, which come and go. */
 function litId({ does }: Button): string {

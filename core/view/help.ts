@@ -161,6 +161,13 @@ export const UNDO_KEY = 'u'
 
 /** The key that puts away the open question of another project on an empty tab. No row's key takes it. */
 export const NOT_NOW_KEY = 'n'
+
+/** Shows and hides what an open row keeps behind "Something else", in a look that places its buttons with `rowControls`. */
+export const SOMETHING_ELSE_KEY = 'v'
+
+/** Puts the open row off for later and opens the next one, in the same looks. */
+export const LATER_KEY = 'q'
+
 /** Collapses the selected row, or expands it once collapsed. */
 export const COLLAPSE_KEY = 'z'
 /**
@@ -239,6 +246,8 @@ export function helpKeys(look: Look): HelpKey[] {
         collapseKey,
         foldAllKey,
         undoKey,
+        { keys: SOMETHING_ELSE_KEY, does: "Show or hide the selected row's other answers and actions" },
+        { keys: LATER_KEY, does: 'Put the selected row off for later, and open the next one' },
         { keys: NOT_NOW_KEY, does: "Put away another project's open question on an empty tab" },
         ...PR_TAB_HELP_KEYS,
         { keys: '?', does: 'Open or close help' },
