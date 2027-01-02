@@ -1,0 +1,36 @@
+use containsAction from "./model.contract"
+use isUndoAction from "./undo-action.contract"
+
+// A press whose row may still draw its button while it fades out.
+shape AppliedPress
+  key: string
+  row: string
+
+members App
+  // A row that closes still draws the button that closed it while it fades out. Another press can start before the last
+  // one's row has closed, and the rows of several presses can close at once. Undo, or any later press on the same row,
+  // takes the place of the one before it.
+  state appliedPresses: AppliedPress[] = []
+  derive applied = match first(appliedPresses.slice(-1)) { case some(last) => last, case none => AppliedPress(key="", row="") }
+  derive drawnKey = submittedKey != "" ? submittedKey : applied.key
+  derive drawnRow = submittedKey != "" ? submittedRow : applied.row
+  derive isDrawnKeyApplied = drawnKey != "" and (hasConfirmedReceipt or isUndoApplied or drawnKey == settlingKey or drawnKey == applied.key) and submittedSession == selectedSession and not containsAction(inbox, drawnRow, drawnKey)
+  derive isDrawnKeyOut = isSendingRow or isDrawnKeyApplied
+  // A row whose press was still out when the next one started draws its button as pressed until the list no longer offers
+  // it, or for 3 seconds when it still does.
+  state unreadKey = ""
+  derive spentKeys = appliedPresses.filter(a => a.key != drawnKey and (a.key == unreadKey or not containsAction(inbox, a.row, a.key))).map(a => a.key)
+  action noteApplied
+    appliedPresses = appliedPresses.filter(a => a.row != submittedRow).concat([AppliedPress(key=submittedKey, row=submittedRow)]).slice(-8)
+  // Undo or Cancel has worked once its row no longer offers it, so a row that comes back does not say "Sending…" as it opens.
+  state undoKey = ""
+  derive isUndoApplied = undoKey != "" and submittedKey == undoKey and not hostHasNotApplied
+  action keepLastPress(nextKey: string)
+    undoKey = isUndoAction(inbox, nextKey) ? nextKey : ""
+    if submittedKey != "" and isDrawnKeyOut
+      noteApplied()
+      unreadKey = submittedKey
+  task lastPressWaited when unreadKey != "" key=unreadKey
+    after(3000, stopLastPressWait)
+  action stopLastPressWait
+    unreadKey = ""

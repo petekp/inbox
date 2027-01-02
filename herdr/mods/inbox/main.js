@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-02T01:01:21.122Z. 1494622 characters follow.
+// Built at 2027-01-02T01:14:26.487Z. 1515561 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -12274,6 +12274,10 @@ function nextToOpen(rows, index) {
   const opening = rows.flatMap((r, i) => opensByItself(r) ? [{ id: r.id, index: i }] : []);
   return opening.find((r) => r.index >= index) ?? opening.findLast((r) => r.index < index) ?? { id: null, index: -1 };
 }
+function nextInRun(rows, index) {
+  const next = rows.slice(index).find(opensByItself) ?? rows.find(opensByItself);
+  return next?.id ?? null;
+}
 function rowAfterClose(rows, closedId) {
   const at = rows.findIndex((r) => r.id === closedId);
   if (at < 0)
@@ -16681,24 +16685,6 @@ var HELP_COLUMN = HELP_KEY_W + CONTROL_GAP;
 var helpWordKey = (id) => `help word ${id}`;
 var HELP_ICON = 14;
 var HELP_ICON_TEXT = 10;
-var paneFit = (reported, zoom) => {
-  const width = reported.paneWidth / zoom;
-  return {
-    isNarrow: width < NARROW_PANE,
-    listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
-    rowTextRoom: Math.max(0, width - MARK_W - 2 * EDGE),
-    edge: EDGE,
-    step: statusStep(width),
-    tabRowRoom: Math.max(0, width - 2 * FILL_INSET)
-  };
-};
-var onSize = (view, key, read) => (size, cx) => {
-  const value = read(size);
-  if (value === view[key])
-    return;
-  view[key] = value;
-  cx.notify();
-};
 
 // src/draw-status-pr.ts
 var prEffectsOf = (drawn) => (press) => {
@@ -17581,7 +17567,7 @@ var FORM = {
 };
 var projectNameOf = (repo) => repo.split("/").pop() ?? repo;
 var ownerNameOf = (repo) => repo.split("/").slice(0, -1).join("/");
-function projectsPage(view, order, { alwaysShown = new Set, isMoreShown = () => false, isOpening = false } = {}) {
+function projectsPage(view, order, { alwaysShown = new Set, isMoreShown = () => false, isOpening = false, pick = () => null } = {}) {
   const { orderWith, inShownOrder } = keepsShownOrder(order, view, isOpening);
   const shownBefore = new Set(isOpening ? [] : order.map((p) => p.id));
   const unreadable = new Set(view.degradedSources.flatMap((d) => d.affectedSessionKeys));
@@ -17614,11 +17600,15 @@ function projectsPage(view, order, { alwaysShown = new Set, isMoreShown = () => 
     });
     const sorted = inShownOrder(listed, (r) => r.id);
     const isLineOpen = isMoreShown(node.sessionKey);
-    const showsPastLimit = (r) => !isLineOpen && (!isOpenRow(r) || alwaysShown.has(r.id));
-    const isShown = (r, i) => {
-      const wasAbove = shownBefore.has(FORM.row(r));
-      const isUnderOpenLine = isLineOpen && shownBefore.has(r.id);
-      return wasAbove || !isUnderOpenLine && (i < GOAL_ROWS_MAX || showsPastLimit(r));
+    const split = (picked) => {
+      const isAsked = (r) => alwaysShown.has(r.id) || r.id === picked;
+      const isShown = (r, i) => {
+        const wasAbove = shownBefore.has(FORM.row(r));
+        const isUnderOpenLine = isLineOpen && shownBefore.has(r.id);
+        const showsPastLimit = !isLineOpen && (!isOpenRow(r) || isAsked(r));
+        return wasAbove || !isUnderOpenLine && (i < GOAL_ROWS_MAX || showsPastLimit);
+      };
+      return { rows: sorted.filter(isShown), more: sorted.filter((r, i) => !isShown(r, i)) };
     };
     const waiting = listed.filter(isOpenRow);
     const isWorking = held.some((n) => n.isWorking);
@@ -17641,8 +17631,8 @@ function projectsPage(view, order, { alwaysShown = new Set, isMoreShown = () => 
       sentence: isSaidAbove ? null : sentence,
       bar: barOf(node.steps.map((s) => segmentOf(s, holding.get(s.id) ?? []))),
       left: [...stepNames].map(([id, stepName]) => ({ id, name: stepName })),
-      rows: sorted.filter(isShown),
-      more: sorted.filter((r, i) => !isShown(r, i)),
+      ...split(null),
+      split,
       underWay,
       isWorking,
       rank,
@@ -17692,9 +17682,13 @@ function projectsPage(view, order, { alwaysShown = new Set, isMoreShown = () => 
       first
     };
   });
-  const shown = inShownOrder(projects.sort((a, b) => byNeed(a.first, b.first) || a.name.localeCompare(b.name)), (p) => p.id);
+  const sorted = inShownOrder(projects.sort((a, b) => byNeed(a.first, b.first) || a.name.localeCompare(b.name)), (p) => p.id);
+  const pickedId = pick(sorted);
+  const withPicked = (goals) => goals.map((g) => pickedId === null ? g : { ...g, ...g.split(pickedId) });
+  const shown = sorted.map((p) => ({ ...p, goals: withPicked(p.goals) }));
   return {
     projects: shown,
+    pickedId,
     unreadSessions: view.unreadSessions,
     order: orderWith(shown.flatMap((p) => [
       p.id,
@@ -19047,6 +19041,26 @@ function screenOf(followed, read, ui, o) {
   };
 }
 
+// src/pane-fit.ts
+var paneFit = (reported, zoom) => {
+  const width = reported.paneWidth / zoom;
+  return {
+    isNarrow: width < NARROW_PANE,
+    listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
+    rowTextRoom: Math.max(0, width - MARK_W - 2 * EDGE),
+    edge: EDGE,
+    step: statusStep(width),
+    tabRowRoom: Math.max(0, width - 2 * FILL_INSET)
+  };
+};
+var onSize = (view, key, read) => (size, cx) => {
+  const value = read(size);
+  if (value === view[key])
+    return;
+  view[key] = value;
+  cx.notify();
+};
+
 // src/fetched.ts
 var LONGEST_WAIT_MS = 1000;
 function screenAt(look, read, ui, sessionView, now) {
@@ -20186,28 +20200,6 @@ import { h_flex as h_flex5, v_flex as v_flex3 } from "gpui-base";
 import { div as div5 } from "gpui-kit";
 import { h_flex as h_flex3, v_flex as v_flex2 } from "gpui-base";
 
-// src/fold-all.ts
-var foldOf = (does) => does?.is === "view" && ("toggleFold" in does.change) ? does.change.toggleFold : null;
-function foldIn(b) {
-  if (b.kind === "fold")
-    return foldOf({ is: "view", change: b.change });
-  return b.kind === "goal" || b.kind === "work" ? foldOf(b.toggle?.does) : null;
-}
-var scopedFoldsIn = (blocks) => blocks.map(foldIn).filter((id) => id !== null);
-function scopedFoldAll(open, drawn, isOpening) {
-  const opening = isFoldAllOpening(drawn.some((id) => open.has(id)), isOpening);
-  for (const id of drawn) {
-    if (opening)
-      open.add(id);
-    else
-      open.delete(id);
-  }
-}
-function foldClickOpens(does, ui, view) {
-  const id = foldOf(does);
-  return id === null ? null : !isStatusFoldOpen(tabFolds(view, "overview"), ui, id);
-}
-
 // src/paint-chevron.ts
 import { PathBuilder, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
@@ -20275,19 +20267,69 @@ function besidePillCount(buttons, lastPill, p, room) {
 // src/paint-guard.ts
 import { div as div3 } from "gpui-kit";
 import { h_flex as h_flex2, v_flex } from "gpui-base";
-var ownPressEl = (el, p) => el.on_mouse_down("left", (_e, cx) => {
+
+// src/row-lock.ts
+var UNDOES = new Set(["undo", "pr-undo"]);
+var isUndo = ({ does }) => does.is === "press" && UNDOES.has(does.press.action);
+var isLockable = (button) => button.does.is === "send" || button.does.is === "press" && button.does.kind !== "local" && !isUndo(button);
+var asksOf = (row) => ({
+  title: row.title,
+  answers: new Map(row.buttons.flatMap(({ hotkey, does }) => hotkey !== null && does.is === "press" && does.press.action === "answer" ? [[hotkey, does.press.option]] : []))
+});
+var isSameAsk = (was, now) => was.title === now.title && [...now.answers].every(([key, answer]) => (was.answers.get(key) ?? answer) === answer);
+function rowLockOf(last, blocks, { rows }, movedAt, now) {
+  const row = blocks.find((b) => b.kind === "row" && isOpenRow2(b) && b.settled === null);
+  if (row === undefined)
+    return null;
+  const asks = asksOf(row);
+  const buttonIds = new Set([...row.buttons, ...row.field?.buttons ?? []].filter(isLockable).map((b) => b.id));
+  if (last?.rowId === row.id && isSameAsk(last.asks, asks))
+    return { ...last, asks, buttonIds };
+  const track = rows.get(row.id)?.track;
+  const opensAt = track && isMoving(track.state) ? track.since + moveMs(track) : now;
+  const isNextRow = last !== null && last.rowId !== row.id;
+  const guardedFrom = isNextRow ? now : movedAt;
+  return { rowId: row.id, asks, buttonIds, until: Math.max(opensAt, guardedFrom + PRESS_GUARD_MS) };
+}
+
+class ClickStart {
+  lockedId = null;
+  begins({ id }, isLocked) {
+    this.lockedId = isLocked ? id : null;
+  }
+  isOpen({ id }, count) {
+    return count === 0 || this.lockedId !== id;
+  }
+}
+var isSendLockedOn = (lock, rowId, now) => lock !== null && lock.rowId === rowId && now < lock.until;
+var isLocked = (lock, { id }, now) => lock !== null && now < lock.until && lock.buttonIds.has(id);
+
+// src/paint-guard.ts
+var ownPressEl = (el, p, begins = () => {}) => el.on_mouse_down("left", (_e, cx) => {
   cx.stop_propagation();
+  begins();
   p.takeKeys(cx);
 });
-var guardEl = (el, p, isInert) => isInert ? el : ownPressEl(el, p);
-var guardBox = (box, el, reach, p, isInert) => guardEl(box, p, isInert).pl(reach.left).ml(-reach.left).pr(reach.right).mr(-reach.right).py(reach.y).my(-reach.y).child(el);
+var guardEl = (el, p, isInert, begins) => isInert ? el : ownPressEl(el, p, begins);
+var guardBox = (box, el, reach, p, isInert, begins) => guardEl(box, p, isInert, begins).pl(reach.left).ml(-reach.left).pr(reach.right).mr(-reach.right).py(reach.y).my(-reach.y).child(el);
 var sideReach = (first) => ({
   left: CONTROL_REACH_PT + (first.emphasis === "quiet" ? TEXT_PILL_PAD_X_PT : 0),
   right: CONTROL_REACH_PT
 });
+var LOCKED_OPACITY = 0.45;
+function litId({ does }) {
+  if (does.is !== "press")
+    return `lit ${does.is}`;
+  const { press } = does;
+  const on = "id" in press ? press.id : ("ref" in press) ? press.ref : "";
+  const picked = "option" in press ? press.option : ("step" in press) ? press.step : "";
+  const about = "thread" in press ? press.thread : ("check" in press) ? press.check : picked;
+  return `lit ${on} ${press.action} ${about}`;
+}
 var buttonGuardEl = (el, b, p, isInert, isWrapping, reachY = CONTROL_REACH_PT) => {
-  const box = isWrapping ? h_flex2().flex_shrink_1().min_w(0) : h_flex2().flex_none();
-  return guardBox(box, el, { ...sideReach(b), y: reachY }, p, isInert);
+  const narrowed = isWrapping ? h_flex2().flex_shrink_1().min_w(0) : h_flex2().flex_none();
+  const box = narrowed.when(isLockable(b), (e) => e.id(litId(b)).opacity(p.isLocked(b) ? LOCKED_OPACITY : 1).transition("opacity", { duration: ENTER_FADE_MS, easing: "ease-out" }));
+  return guardBox(box, el, { ...sideReach(b), y: reachY }, p, isInert, () => p.pressBegins(b));
 };
 var edgeGuardEls = (buttons, p, isInert) => {
   const [first] = buttons;
@@ -20369,6 +20411,7 @@ function buttonEl(planned, p, isInert = false, canWrap = false, under, room) {
   const shaped = !isPill ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(FILL_RADIUS) : base.px(BUTTON_PAD_X).rounded(BUTTON_H / 2).border_1();
   const fadesFrom = { fades: p.fades, now: isTimeOver ? Math.max(p.now, drawnAt) : p.now };
   const timedEl = (el, opacity, duration) => runsOutAt === undefined ? el.opacity(opacity) : fadeEl(el, `timed ${b.id}`, opacity, { duration, isStopped: isInert }, fadesFrom);
+  const isLocked = p.isLocked(b);
   const shownEl = (el) => runsOutAt === undefined ? el : timedEl(el, 1, 0);
   if (b.isOut)
     return shownEl(shaped.border_color(t.input).text_color(labelColor)).disabled(true);
@@ -20377,10 +20420,10 @@ function buttonEl(planned, p, isInert = false, canWrap = false, under, room) {
     return timedEl(inTone, 0, LEAVE_FADE_MS);
   if (isInert)
     return shownEl(inTone);
-  const live = b.emphasis === "primary" ? inTone.hover((s) => s.bg(filledHoverOf(t)).border_color(filledHoverOf(t))).active((s) => s.bg(filledPressedOf(t)).border_color(filledPressedOf(t))) : b.emphasis === "normal" ? inTone.hover((s) => s.bg(hoverFillOf(t))).active((s) => s.bg(pressedFillOf(t))) : inTone.hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)));
+  const live = isLocked ? inTone : b.emphasis === "primary" ? inTone.hover((s) => s.bg(filledHoverOf(t)).border_color(filledHoverOf(t))).active((s) => s.bg(filledPressedOf(t)).border_color(filledPressedOf(t))) : b.emphasis === "normal" ? inTone.hover((s) => s.bg(hoverFillOf(t))).active((s) => s.bg(pressedFillOf(t))) : inTone.hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)));
   return shownEl(live).on_click((e, cx) => {
     cx.stop_propagation();
-    if (p.takesClick(e, foldOf(b.does)))
+    if (p.takesPress(e, b))
       p.press(b, cx, e.modifiers.alt);
   });
 }
@@ -20539,6 +20582,8 @@ var FILL = PathBuilder2.fill().add_polygon([
   [0, "100%"]
 ], true).build();
 var edgeFade = (paper, isTop) => window.paint_path(FILL, Background.linear_gradient(isTop ? 180 : 0, tint(paper, 1), tint(paper, 0)));
+var UNREAD_EDGES = { isAbove: true, isBelow: true };
+var edgesOf = (scroll) => listEdges(scroll.offset().y, scroll.viewport_size().height, scroll.content_size().height);
 var SCROLL_FADES = { top: "scroll fade top", bottom: "scroll fade bottom" };
 function scrollFadeEl(p, edge, isShown) {
   const isTop = edge === "top";
@@ -20643,28 +20688,412 @@ function spacesOf(blocks, isShut, formOf = (b) => b) {
   return out;
 }
 
-// src/paint-row-mark.ts
-import { div as div8 } from "gpui-kit";
-var MARK = "selected row mark";
-var ROUNDING = 1;
-function rowMark2({ block, above, height = 0, isSettled }, room) {
-  const hasField = block.kind === "row" && block.field !== null;
-  const shown = room === null ? height : Math.max(0, Math.min(height, Math.floor(room) - ROUNDING));
-  const top = above - EDGE + (hasField ? height - shown : 0);
-  const tall = EDGE + shown + END_SPACE;
-  return {
-    key: MARK,
-    isMeasured: isSettled && height > 0,
-    draw: () => div8().id(MARK).flex_none().mt(top).h(tall).mb(-top - tall)
+// src/block-text.ts
+function readOnce(read) {
+  const known = new WeakMap;
+  return (b) => {
+    const text = known.get(b) ?? read(b);
+    known.set(b, text);
+    return text;
   };
 }
-var isMark = (row) => row.key === MARK;
+var blockText = readOnce((b) => JSON.stringify(b));
+var formOf2 = readOnce((b) => JSON.stringify(b, (key, value) => key === "age" ? undefined : value));
+
+// src/count-left.ts
+var endsAt2 = (c) => c.backAt === null ? c.leftAt + NEXT_FRAME_MS + LEAVE_FADE_MS : c.backAt + ENTER_FADE_MS;
+function stepCountLeft(last, was, b, now) {
+  if (b.kind !== "heading")
+    return null;
+  const isLive = last !== null && now < endsAt2(last);
+  if (b.count !== null)
+    return isLive ? { ...last, backAt: last.backAt ?? now } : null;
+  if (was?.kind === "heading" && was.count !== null)
+    return { count: was.count, leftAt: now, backAt: null };
+  return isLive && last.backAt === null ? last : null;
+}
+var countLeftTimes = (c) => c === null ? [] : [c.leftAt + NEXT_FRAME_MS, endsAt2(c)];
+function countFade(shown, left, now) {
+  const count = shown ?? left?.count ?? null;
+  if (count === null)
+    return null;
+  const isGoing = shown === null && left !== null;
+  const isBack = shown !== null && left?.backAt != null;
+  if (isGoing)
+    return { count, opacity: now === left.leftAt ? 1 : 0, duration: LEAVE_FADE_MS };
+  return { count, opacity: 1, duration: isBack ? ENTER_FADE_MS : 0 };
+}
 
 // src/panel-space.ts
 var spaceNow = (s, now) => aimNow(s, now);
 var isGrowingFrom = (rest, space) => rest !== null && space.to > rest.to + HEIGHT_SPRING.epsilon;
 var aimSpace = (last, to, now) => reAimSpring(last, to, now);
 var spaceFadesAt = (space) => space.at + Math.max(NEXT_FRAME_MS, enterDelayMs(space.to, space.from));
+
+// src/field-wait.ts
+var MAX_WAIT_MS = HEIGHT_SETTLE_MS - ENTER_FADE_MS;
+function stepFieldWait(last, b, space, now) {
+  if (b.kind !== "row" || !last)
+    return null;
+  const wait = last.fieldWait;
+  if (b.field === null)
+    return wait === null || wait.goneShown !== null ? wait : goneWait(wait, now);
+  if (last.block.kind !== "row" || last.block.field === null)
+    return { since: now, waitMs: null, goneShown: null };
+  if (wait === null || wait.waitMs !== null)
+    return wait;
+  return isGrowingFrom(last.restSpace, space) ? { ...wait, waitMs: now - wait.since + enterDelayMs(space.to, space.from) } : wait;
+}
+function goneWait(w, now) {
+  const opening = fieldOpening(w, now);
+  return opening === null ? null : { ...w, goneShown: opening.isOpen && now >= opening.startsAt };
+}
+function fieldOpening(w, now) {
+  if (w === null)
+    return null;
+  if (w.goneShown !== null)
+    return { isOpen: w.goneShown, startsAt: now, isStopped: true };
+  const fadesAt = w.since + (w.waitMs ?? MAX_WAIT_MS);
+  if (now >= fadesAt + ENTER_FADE_MS)
+    return null;
+  const isOpen = now > w.since && (w.waitMs !== null || now >= fadesAt);
+  return { isOpen, startsAt: fadesAt };
+}
+var fieldTimes = (w) => w === null || w.goneShown !== null ? [] : [w.since + NEXT_FRAME_MS, w.since + (w.waitMs ?? MAX_WAIT_MS) + ENTER_FADE_MS, w.since + MAX_WAIT_MS];
+
+// src/form-back.ts
+var panelLinesOf = (r) => JSON.stringify([
+  r.body.map((l) => [l.part, l.lead, l.text, l.optionIds]),
+  r.buttons.map((b) => [b.id, b.label]),
+  r.field !== null,
+  r.warning ?? null,
+  r.connector ?? null,
+  r.sideBySide ?? null
+]);
+var isBackTo = (s, b) => s?.inAt === null && b.kind === "row" && isSettledRow(s.from) === isSettledRow(b) && s.from.settled?.label === b.settled?.label && isOpenRow2(s.from) === isOpenRow2(b) && (!isOpenRow2(b) || panelLinesOf(s.from) === panelLinesOf(b));
+
+// src/panel-steps.ts
+function timed(now, from, fades) {
+  let at = now;
+  let opacity = from;
+  return fades.map((step) => {
+    const started = { ...step, at, from: opacity };
+    at += Math.max(step.ms, NEXT_FRAME_MS);
+    opacity = step.to;
+    return started;
+  });
+}
+var turnBackSteps = (now, space, height, opacity, titleOpensMs) => timed(now, opacity, turnBackFades(height, space ? spaceNow(space, now) : { x: height, v: 0 }, opacity, titleOpensMs));
+function stepsBackFromLeave(now, glide, space, steps, height) {
+  const shutAt = glide?.shutAt ?? null;
+  const isShutting = shutAt !== null && now > shutAt;
+  const spaceAt = isShutting ? { x: 0, v: 0 } : space ? spaceNow(space, now) : { x: height, v: 0 };
+  return timed(now, steps ? opacityAt(steps, now) : 1, faintWhileGrowingFades(height, spaceAt));
+}
+function closingShownOf(track, heldUntil, now) {
+  if (heldUntil <= track.since)
+    return 0;
+  return 1 - easeOut(Math.min(1, Math.max(0, (now - heldUntil + LEAVE_FADE_MS) / LEAVE_FADE_MS)));
+}
+var faintCloseSteps = (now, steps) => {
+  const opacity = opacityAt(steps, now);
+  return timed(now, opacity, faintCloseFades(opacity));
+};
+function opacityAt(steps, now) {
+  const step = steps.findLast((s) => s.at <= now) ?? steps[0];
+  if (!step)
+    return 0;
+  const share = step.ms > 0 ? Math.min(1, Math.max(0, (now - step.at) / step.ms)) : 1;
+  return step.from + (step.to - step.from) * eased(share, step.isEasedIn);
+}
+function panelShownOf(t, height, now) {
+  if (t.track.state !== "opening")
+    return 1;
+  if (t.panelSteps)
+    return opacityAt(t.panelSteps, now);
+  return easeOut(Math.min(1, Math.max(0, (now - fadeInAt(t, height)) / ENTER_FADE_MS)));
+}
+function closingFormOf(state, block, opened) {
+  const isLeavingMidClose = state === "leaving" && opened !== null && opened !== block;
+  return block.kind === "row" && (state === "closing" || isLeavingMidClose) ? opened : null;
+}
+function panelOf(state, isStart, last, closing, b) {
+  const isLeftPanelShown = last?.swap?.inAt === null && isOpenRow2(last.swap.from) && (state !== "opening" || isBackTo(last.swap, b));
+  const wasPanelFolding = last?.track.state === "opening" || last?.track.state === "closing" && last.opened !== null || isLeftPanelShown;
+  const isFrom = isStart && !wasPanelFolding;
+  if (state === "opening")
+    return isFrom ? 0 : 1;
+  if (closing)
+    return state === "closing" && isFrom ? 1 : 0;
+  return null;
+}
+function panelFadeFromOf(track, last, space, height, drawnAt) {
+  if (track.state !== "opening" || height <= 0)
+    return null;
+  const was = last?.track.state === "opening" && last.track.since === track.since ? last.panelFadeFrom : null;
+  if (was !== null && was !== undefined && was <= drawnAt)
+    return was;
+  return Math.max(track.since + NEXT_FRAME_MS, space.at) + enterDelayMs(height);
+}
+function panelShowsWhole(t, height, contentHeight, now) {
+  if (height <= 0)
+    return false;
+  if (t.track.state === "entering") {
+    const contentFadesAt = (t.glide?.opensAt ?? t.track.since) + NEXT_FRAME_MS + enterDelayMs(contentHeight);
+    return drawsPanel(t.track) && t.glide?.box === "open" && t.glide.isShown && now >= contentFadesAt;
+  }
+  if (t.track.state !== "open" && t.track.state !== "opening")
+    return false;
+  const fadesAt = t.panelSteps ? t.track.since : fadeInAt(t, height);
+  return t.track.state === "open" || now >= fadesAt && !isPanelFaintShort(t, height, now);
+}
+var fadeInAt = (t, height) => t.panelFadeFrom ?? t.track.since + NEXT_FRAME_MS + enterDelayMs(height);
+var isPanelFaint = (t, now) => t.track.state === "opening" && t.panelSteps !== null && now < (t.panelSteps.at(-1)?.at ?? now);
+function isPanelFaintShort(t, height, now) {
+  if (isPanelFaint(t, now))
+    return true;
+  return t.track.state === "opening" && t.panelSteps !== null && isSpaceShort(t, height, now) && opacityAt(t.panelSteps, now) <= FAINT_OPACITY;
+}
+var isSpaceShort = (t, height, now) => t.panelSpace !== null && enterDelayMs(height, spaceNow(t.panelSpace, now)) > 0;
+function closeFadeMs(t, height, now) {
+  const isEasingIn = t.track.state === "opening" && t.panelSteps?.findLast((s) => s.at <= now)?.isEasedIn === true;
+  return isEasingIn && isSpaceShort(t, height, now) ? LEAVE_FADE_MS * panelShownOf(t, height, now) : LEAVE_FADE_MS;
+}
+var addsTitleLine = (opened, b) => b.kind === "row" && b.feedback !== null && !isStatusUnder(b) && !b.isLineWaiting && (isStatusUnder(opened) || opened.feedback?.text !== b.feedback.text);
+var bringsStatusUnder = (was, b) => b.kind === "row" && b.feedback !== null && isStatusUnder(b) && (was?.kind !== "row" || was.feedback?.text !== b.feedback.text);
+var waitsForTitle = (steps) => steps?.[0]?.isEasedIn === true && steps.length > 1;
+function panelPressOf(track, last, closing, b, under, now, isInput, isShown) {
+  if (!isInput)
+    return null;
+  if (track.state === "closing")
+    return track.since === now && isShown && closing && addsTitleLine(closing, b) ? "close" : null;
+  const isUnderNew = under?.since === now && under.isInput && bringsStatusUnder(last?.block, b);
+  const isTurnedBack = last?.track.state === "closing";
+  const isHeldForTitle = last?.swap === null && waitsForTitle(last.panelSteps);
+  return track.state === "opening" && isUnderNew && !isShown && !isTurnedBack && !isHeldForTitle && last?.isPanelPressed !== true ? "open" : null;
+}
+function pressedSteps(now, press, heldUntil, track, height) {
+  const outAt = now + NEXT_FRAME_MS;
+  if (press === "close")
+    return [
+      { at: now, from: 1, to: FAINT_OPACITY, ms: 0 },
+      { at: outAt, from: FAINT_OPACITY, to: 0, ms: Math.max(0, heldUntil - outAt) }
+    ];
+  const delay = height === undefined ? HEIGHT_SETTLE_MS - ENTER_FADE_MS : enterDelayMs(height);
+  const fadeAt = Math.max(outAt, track.since + NEXT_FRAME_MS + delay);
+  const openAt = track.since + moveMs(track);
+  return [
+    { at: now, from: 0, to: FAINT_OPACITY, ms: 0 },
+    { at: fadeAt, from: FAINT_OPACITY, to: 1, ms: Math.max(0, Math.min(ENTER_FADE_MS, openAt - fadeAt)) }
+  ];
+}
+function fadeWithUnder(steps, track, underAt, now) {
+  const fade = steps?.at(-1);
+  if (!steps || !fade || track.state !== "opening" || underAt === null || fade.at <= now)
+    return steps;
+  const at = Math.min(underAt, track.since + moveMs(track) - ENTER_FADE_MS);
+  if (at <= fade.at)
+    return steps;
+  return [...steps.slice(0, -1), { ...fade, at, ms: ENTER_FADE_MS }];
+}
+var pressedCloseSteps = (now, shown) => shown <= FAINT_OPACITY ? timed(now, 0, [{ to: 0, ms: 0 }]) : timed(now, shown, [{ to: 0, ms: LEAVE_FADE_MS }]);
+function stepPanel(track, last, now, height, press, heldUntil, underAt = null, isShown = true, titleFadesAt = now) {
+  const isStart = track.since === now;
+  const lastSteps = last?.panelSteps ?? null;
+  const none = { steps: null, isPressed: false };
+  const isLeavingWhileOpening = isStart && track.state === "leaving" && last?.track.state === "opening";
+  if (isLeavingWhileOpening && last) {
+    const shown = panelShownOf(last, height ?? 0, now);
+    return { steps: timed(now, shown, [{ to: shown, ms: 0 }]), isPressed: false };
+  }
+  if (track.state === "leaving")
+    return isStart ? none : { steps: lastSteps, isPressed: false };
+  const isClosingUnshown = isStart && track.state === "closing" && last?.track.state === "entering" && !isShown;
+  if (isClosingUnshown)
+    return { steps: timed(now, 0, [{ to: 0, ms: 0 }]), isPressed: false };
+  if (track.state !== "opening" && track.state !== "closing")
+    return none;
+  if (press)
+    return { steps: pressedSteps(now, press, heldUntil, track, height), isPressed: true };
+  const isListedAgain = isStart && track.state === "opening" && last?.track.state === "leaving" && last.opened !== null;
+  if (isListedAgain)
+    return { steps: stepsBackFromLeave(now, last.glide, last.panelSpace, lastSteps, height ?? 0), isPressed: false };
+  if (isStart && track.state === "opening" && last?.track.state === "closing" && last.opened !== null) {
+    const from = lastSteps ? opacityAt(lastSteps, now) : closingShownOf(last.track, last.panelHeldUntil, now);
+    return { steps: turnBackSteps(now, last.panelSpace, height ?? 0, from, titleFadesAt - now), isPressed: false };
+  }
+  if (isStart && track.state === "closing" && last && isPanelFaintShort(last, height ?? 0, now) && lastSteps) {
+    const steps = last.isPanelPressed ? timed(now, 0, [{ to: 0, ms: 0 }]) : faintCloseSteps(now, lastSteps);
+    return { steps, isPressed: false };
+  }
+  const isClosingWhileFadingIn = isStart && track.state === "closing" && last?.track.state === "opening" && isShown;
+  if (isClosingWhileFadingIn && last) {
+    const shown = panelShownOf(last, height ?? 0, now);
+    return { steps: timed(now, shown, [{ to: 0, ms: closeFadeMs(last, height ?? 0, now) }]), isPressed: false };
+  }
+  const isPressed = last?.isPanelPressed ?? false;
+  const isPressedOpenClosing = isPressed && last?.track.state === "opening" && track.state === "closing";
+  if (isPressedOpenClosing && lastSteps)
+    return { steps: pressedCloseSteps(now, opacityAt(lastSteps, now)), isPressed: false };
+  const isTurnedBack = last?.track.state !== track.state && !isPressed;
+  if (isStart || isTurnedBack)
+    return none;
+  return { steps: isPressed ? fadeWithUnder(lastSteps, track, underAt, now) : lastSteps, isPressed };
+}
+
+// src/form-swap.ts
+var faintFrom = (s) => s.isFaint && s.inAt !== null ? s.inAt + NEXT_FRAME_MS : Infinity;
+var waitShownOf = (s, now) => now >= faintFrom(s) ? FAINT_OPACITY : WAIT_OPACITY;
+function linesShownOf(s, now) {
+  const isFaintBy = (at) => at >= faintFrom(s);
+  if (s.inWait === null)
+    return isFaintBy(now) ? FAINT_OPACITY : 0;
+  const waited = isFaintBy(s.inWait.from + s.inWait.ms) ? FAINT_OPACITY : 0;
+  if (s.inWait.isPressed)
+    return 1;
+  return waited + (1 - waited) * easeOut(Math.min(1, Math.max(0, (now - s.inWait.from - s.inWait.ms) / ENTER_FADE_MS)));
+}
+var endsAt3 = (s) => s.inWait === null ? Infinity : s.inWait.from + s.inWait.ms + ENTER_FADE_MS;
+var MEASURE_WAIT_MS = 100;
+var shownAgeOf = (r) => r.isAgeHidden ? null : r.age;
+var isAgeChanged = (a, b) => shownAgeOf(a) !== shownAgeOf(b) || a.source !== b.source;
+var keepsResult = (was, b) => was.settled !== null && was.feedback === null && !isOpenRow2(b) && b.feedback?.text === was.settled.label;
+function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false, isInput = false) {
+  if (b.kind !== "row" || was?.kind !== "row")
+    return null;
+  const live = last !== null && now < endsAt3(last) ? last : null;
+  const isSettled = isSettledRow(b);
+  if (isSettled === (live ? live.isSettled : isSettledRow(was)))
+    return live;
+  if (live === null && keepsResult(was, b))
+    return null;
+  if (live?.inAt === null) {
+    if (isBackTo(live, b))
+      return {
+        ...live,
+        isSettled,
+        showsAt: now,
+        inAt: now - NEXT_FRAME_MS,
+        isOpenForm: isOpenRow2(b),
+        inWait: { from: now, ms: 0 },
+        isBack: true
+      };
+    return {
+      ...live,
+      isSettled,
+      isMarkFaded: live.isMarkFaded || live.from.mark === null !== (b.mark === null),
+      isAgeSwapped: live.isAgeSwapped || isAgeChanged(live.from, b),
+      isFaint: live.isFaint || isInput
+    };
+  }
+  const isMarkFaded = was.mark === null !== (b.mark === null);
+  const isAgeSwapped = isAgeChanged(was, b);
+  const fromShown = live === null ? 1 : linesShownOf(live, now);
+  const showsAt = now + NEXT_FRAME_MS + leaveFaintMs(fromShown);
+  const swap = {
+    from: was,
+    isSettled,
+    isMarkFaded,
+    isAgeSwapped,
+    since: now,
+    showsAt,
+    leftAt: null,
+    inAt: null,
+    isOpenForm: false,
+    fromShown,
+    panelShown,
+    isUnderAtRest,
+    isFaint: isInput
+  };
+  return { ...swap, restIn: undefined, inWait: null };
+}
+var isTurnedBackOpen = (s) => s?.isBack === true && !s.isSettled;
+var isBackWhole = (s) => isTurnedBackOpen(s) && s !== null && s.panelShown >= 1;
+function closeAfterTurnBack(track, last, now) {
+  const isClockKept = track?.state === "closing" && last?.track.state === "opening" && track.since === last.track.since;
+  const isShownWhole = isBackWhole(last?.swap ?? null);
+  return track && isClockKept && isShownWhole ? { state: "closing", since: now, hasOpenForm: track.hasOpenForm } : track;
+}
+var leaveSwap = (s, now) => s !== null && s.inAt === null && s.leftAt === null && now > s.since ? { ...s, leftAt: now, showsAt: now + leaveFaintMs(s.fromShown) } : s;
+function takeSwap(last, drawn, now, rest) {
+  const s = leaveSwap(last, now);
+  const isTaken = s !== null && s.inAt === null && now >= s.showsAt && isSettledRow(drawn) === s.isSettled;
+  return isTaken ? { ...s, inAt: now, restIn: rest, isOpenForm: drawn.kind === "row" && isOpenRow2(drawn) } : s;
+}
+function waitSwap(s, space, rest, now) {
+  if (s?.inAt === null || s?.inAt === undefined || s.inWait !== null || now <= s.inAt)
+    return s;
+  const isNewHeight = rest === undefined || s.restIn === undefined ? rest !== s.restIn : Math.abs(rest - s.restIn) > HEIGHT_SPRING.epsilon;
+  const isMeasured = isNewHeight || now >= s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS;
+  if (!isMeasured)
+    return s;
+  return { ...s, inWait: { from: now, ms: enterDelayMs(space.to, spaceNow(space, now)) } };
+}
+function pressSwap(s, isPressed, now) {
+  const isWaiting = s !== null && s.inAt !== null && s.inAt < now && (s.inWait === null || now < s.inWait.from + s.inWait.ms);
+  return isPressed && isWaiting ? { ...s, inWait: { from: now, ms: 0, isPressed: true } } : s;
+}
+var swapHoldsUntil = (s, now) => s === null ? 0 : (s.inAt ?? Math.max(s.showsAt, now)) + NEXT_FRAME_MS;
+var swapWaitsUntil = (s) => s?.inAt === null ? s.showsAt + NEXT_FRAME_MS : 0;
+var WAIT_OPACITY = 0.001;
+function swapMotion(s, now) {
+  if (s === null)
+    return null;
+  const { from, isMarkFaded, isAgeSwapped } = s;
+  if (s.inAt === null) {
+    const panel = s.panelShown < 1 ? s.panelShown : null;
+    return {
+      from,
+      isMarkFaded,
+      isAgeSwapped,
+      opacity: now === s.since ? s.fromShown : 0,
+      fadeMs: LEAVE_FADE_MS,
+      panel,
+      isUnderAtRest: s.isUnderAtRest,
+      isWaiting: false
+    };
+  }
+  const isWaiting = s.inWait === null || now < s.inWait.from + s.inWait.ms;
+  const isFaint = now >= faintFrom(s);
+  const fadeMs = s.inWait?.isPressed ? 0 : isWaiting ? isFaint ? FAINT_FADE_MS : 0 : ENTER_FADE_MS;
+  return {
+    from: null,
+    isMarkFaded,
+    isAgeSwapped,
+    opacity: isWaiting ? waitShownOf(s, now) : 1,
+    fadeMs,
+    panel: null,
+    isUnderAtRest: false,
+    isWaiting
+  };
+}
+var swapTimes = (s) => s === null ? [] : [
+  s.since + NEXT_FRAME_MS,
+  s.showsAt,
+  ...s.inAt === null ? [] : [s.inAt + NEXT_FRAME_MS, s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS],
+  ...s.inWait === null ? [] : [s.inWait.from + s.inWait.ms, endsAt3(s)]
+];
+function swapPanelSteps(track, swap, now) {
+  const isOpen = track.state === "opening" || track.state === "open";
+  if (!isOpen || swap === null || swap.isSettled)
+    return null;
+  if (isBackWhole(swap))
+    return { steps: timed(now, 1, [{ to: 1, ms: 0 }]), isWithLines: true };
+  if (swap.isBack === true)
+    return null;
+  if (swap.inAt === null || !swap.isOpenForm || swap.inWait?.isPressed === true)
+    return null;
+  const wait = swap.inWait;
+  const faintAt = faintFrom(swap);
+  const isFaint = faintAt < (wait === null ? Infinity : wait.from + wait.ms);
+  const waited = isFaint ? FAINT_OPACITY : 0;
+  const held = [
+    { at: swap.inAt, from: 0, to: 0, ms: 0 },
+    ...isFaint ? [{ at: faintAt, from: 0, to: FAINT_OPACITY, ms: FAINT_FADE_MS }] : []
+  ];
+  const steps = wait === null ? held : [...held, { at: wait.from + wait.ms, from: waited, to: 1, ms: ENTER_FADE_MS }];
+  return { steps, isWithLines: true };
+}
 
 // src/under-line.ts
 var LEAVE_ENDS_MS = NEXT_FRAME_MS + LEAVE_FADE_MS;
@@ -20839,6 +21268,422 @@ function lineHeight(key, s, m, p, wasLeftOut = false) {
 var prStatusHeight = (b, m, p) => p.isNarrow ? undefined : lineHeight(underId(b.id), m?.status ?? null, m, p, p.wasLeftOut(b.id));
 var prTailHeight = (b, part, m, p) => lineHeight(prTailId(part, b.id), m?.prTail?.[part] ?? null, m, p, p.wasLeftOut(b.id));
 
+// src/title-motion.ts
+var isAbove = (height, low) => height !== undefined && height > low + 0.5;
+var boxNow = (g, now) => springStep(g.box, g.boxTo, now - g.boxAt);
+function aimed(g, to, now) {
+  if (to === g.boxTo && (g.fadesAt !== null || !g.isTaller))
+    return g;
+  const box = boxNow(g, now);
+  const opensAt = isAbove(to, g.low) ? now + enterDelayMs(to, box) : null;
+  const fadesAt = g.isTaller ? opensAt : g.fadesAt;
+  return {
+    ...g,
+    box,
+    boxAt: now,
+    boxTo: to,
+    fadesAt,
+    endsAt: Math.max(g.endsAt, now + titleSwapMs(to, box) + FRAME_MS)
+  };
+}
+function growing({ live, low, to, now }, from) {
+  const box = live ? boxNow(live, now) : { x: from, v: 0 };
+  const endsAt = now + 2 * FRAME_MS + HEIGHT_SETTLE_MS;
+  return aimed({
+    isTaller: true,
+    low,
+    since: now,
+    isFromRest: live === null,
+    fadesAt: null,
+    box,
+    boxAt: now,
+    boxTo: live?.boxTo ?? from,
+    endsAt
+  }, to, now);
+}
+function shrinking({ live, low, to, now }, height) {
+  const box = live ? boxNow(live, now) : { x: height, v: 0 };
+  const endsAt = now + HEIGHT_SETTLE_MS + FRAME_MS;
+  return aimed({
+    isTaller: false,
+    low,
+    since: now,
+    isFromRest: live === null,
+    fadesAt: now,
+    box,
+    boxAt: now,
+    boxTo: live?.boxTo ?? height,
+    endsAt
+  }, to, now);
+}
+function stepTitle(last, was, is, now, height, heldMs, isRowMoving) {
+  if (is === null)
+    return null;
+  const live = last !== null && (now < last.endsAt || isRowMoving) ? last : null;
+  const rest = is.height;
+  const to = (is.isOpen || heldMs > 0) && isAbove(height, rest) ? height : rest;
+  const wasOpen = was?.isOpen ?? false;
+  const move = { live, low: rest, to, now };
+  const from = was?.height ?? rest;
+  if (is.isOpen && !wasOpen)
+    return growing({ ...move, low: Math.min(from, live?.low ?? from) }, from);
+  if (!is.isOpen && wasOpen)
+    return isAbove(height, rest) ? shrinking(move, height) : null;
+  if (!live)
+    return null;
+  if (live.isTaller && live.fadesAt === null && now !== live.since && !isAbove(height, live.low))
+    return null;
+  return aimed(live, to, now);
+}
+function titleMotion(g, now) {
+  if (g === null)
+    return null;
+  const isFirstDraw = g.isFromRest && now === g.since;
+  const isTallShown = g.isTaller ? !isFirstDraw && g.fadesAt !== null : isFirstDraw;
+  return {
+    low: g.low,
+    isTaller: g.isTaller,
+    lower: isTallShown ? 1 : 0,
+    fadesAt: g.fadesAt ?? now
+  };
+}
+function choiceTitleHeldUntil(was, is, last, now) {
+  if (was?.kind !== "choice" || is.kind !== "choice" || is.isOpen)
+    return 0;
+  const foldedAt = was.isOpen ? now : last?.isTaller === false ? last.since : null;
+  return foldedAt === null ? 0 : foldedAt + NEXT_FRAME_MS + LEAVE_FADE_MS;
+}
+function titleTimes(g) {
+  if (g === null)
+    return [];
+  return [g.since + NEXT_FRAME_MS, g.fadesAt ?? 0, g.endsAt];
+}
+
+// src/undo-left.ts
+var UNDO_GAP = partPt("titleStatus", "undo");
+var UNDO_LINE_H = UNDO_GAP + BUTTON_H + LINE_LEADING_PT;
+var undoOf = (r) => r.settled === null ? undefined : r.buttons.find((b) => b.runsOutAt !== undefined);
+var undoWordsAt = (r) => r.settled === null ? 0 : resultWordsPt(r.settled.label, r.settled.labelMark);
+var isUndoShut = (u, now) => u.shutsAt !== null && now >= u.shutsAt;
+function stepUndoLeft(last, was, b, now, isSwapping) {
+  if (b.kind !== "row" || isOpenRow2(b) || undoOf(b) !== undefined || isSwapping)
+    return null;
+  const isSpaceKept = b.settled?.keepsUndoSpace === true;
+  if (last !== null) {
+    if (last.shutsAt === null)
+      return isSpaceKept ? last : { ...last, shutsAt: Math.max(now, last.fadedAt) };
+    return now < last.shutsAt + HEIGHT_SETTLE_MS ? last : null;
+  }
+  if (was?.kind !== "row")
+    return null;
+  const button = undoOf(was);
+  if (button === undefined)
+    return null;
+  const goneAt = button.isOut ? now : Math.min(now, button.runsOutAt ?? now);
+  const fadedAt = Math.max(now, goneAt + HOLD_MS);
+  return {
+    button: { ...button, isSpent: true },
+    wordsAt: undoWordsAt(was),
+    fadedAt,
+    shutsAt: isSpaceKept ? null : fadedAt
+  };
+}
+var undoLeftTimes = (u) => u === null || u.shutsAt === null ? [] : [u.shutsAt, u.shutsAt + HEIGHT_SETTLE_MS];
+var undoLineId = (id) => `undo line ${id}`;
+var undoDrop = (id, left, now, heights) => left !== null && isUndoShut(left, now) ? heights.get(undoLineId(id)) ?? 0 : 0;
+
+// src/tracked-times.ts
+var trackedTimes = (t) => [
+  ...isMoving(t.track.state) ? [t.track.since + moveMs(t.track)] : [],
+  ...t.glide ? [t.glide.endsAt, t.glide.opensAt ?? 0, t.glide.shutAt ?? 0, t.glide.fadeStopsUntil ?? 0] : [],
+  ...titleTimes(t.title),
+  choiceTitleHeldUntil(t.block, t.block, t.title, t.track.since),
+  ...underTimes(t.under),
+  ...underTimes(t.status),
+  ...underTimes(t.label),
+  ...prTailTimes(t.prTail),
+  ...underTimes(t.warning),
+  ...swapTimes(t.swap),
+  ...fieldTimes(t.fieldWait),
+  ...blockSwapTimes(t.blockSwap),
+  ...countLeftTimes(t.countLeft),
+  ...undoLeftTimes(t.undoLeft),
+  t.panelHeldUntil,
+  ...(t.panelSteps ?? []).flatMap((step) => [step.at, step.at + step.ms])
+];
+
+// src/near-view.ts
+var wholeParts = (items) => items.map((_, index) => ({ is: "block", index }));
+var UNMEASURED = LINE_PT + 2 * ROW_PAD_PT;
+var MEASURED_PER_DRAW = 12;
+
+class NearView {
+  kept = new Map;
+  last = null;
+  drawn = { from: -Infinity, to: Infinity };
+  view = { y: 0, height: 0 };
+  nextAt = null;
+  get lastDrawn() {
+    return this.last?.forms ?? null;
+  }
+  isScrolledTo(y) {
+    return this.view.y === y;
+  }
+  isShortAt(place, y, height) {
+    if (this.last?.place !== place || this.isAt(y, height))
+      return false;
+    return y - height / 2 < this.drawn.from || y + height * 1.5 > this.drawn.to;
+  }
+  isAt(y, height) {
+    return this.view.y === y && this.view.height === height;
+  }
+  forget() {
+    this.last = null;
+    this.nextAt = null;
+  }
+  partsOf(items, view, tracks, now, isFirst) {
+    const { place, wrapsAt } = view;
+    const lastDraw = this.last?.place === place && this.last.wrapsAt === wrapsAt ? this.last : null;
+    const last = lastDraw?.forms ?? null;
+    const was = this.kept.get(place);
+    const isOnlyView = isFirst || last === null;
+    const forms = new Map;
+    const movingWhole = new Set;
+    const kept = new Map;
+    let y = view.start;
+    let closedY = view.start;
+    const startedWith = new Map;
+    let isSettling = false;
+    const placed = items.map(({ block, above, height, isSettled: isSizeSettled, isPanelLeftOut }) => {
+      const form = formOf2(block);
+      const old = was?.get(block.id);
+      const isKept = old !== undefined && old.form === form && old.wrapsAt === wrapsAt;
+      const isRewrapped = old !== undefined && old.form === form && old.wrapsAt !== wrapsAt;
+      const isFromLastDraw = height !== undefined && last?.get(block.id) === form;
+      const tracked = tracks.rows.get(block.id);
+      const isMoving = !isStill(tracked, now);
+      const slide = isMoving && tracked ? slideOf(block.id, tracked) : null;
+      const isMovingWhole = isMoving && slide === null;
+      if (isMovingWhole || isPanelLeftOut)
+        movingWhole.add(block.id);
+      const isSettled = isSizeSettled && !isPanelLeftOut;
+      const hasJustStopped = !isMovingWhole && lastDraw?.movingWhole.has(block.id) === true;
+      const isMeasured = isFromLastDraw && isSettled && !hasJustStopped;
+      isSettling ||= isFromLastDraw && (!isSizeSettled || hasJustStopped);
+      const isRestingForm = isMeasured && (!isMoving || slide !== null);
+      const estimate = isRewrapped ? { form, wrapsAt: "" } : { form: "", wrapsAt };
+      const known = isFromLastDraw ? { ...isRestingForm ? { form, wrapsAt } : estimate, height } : old;
+      if (known)
+        kept.set(block.id, known);
+      const isGuessed = isOnlyView && !isFromLastDraw && !isKept && !isRewrapped;
+      const top = y;
+      const content = known?.height ?? UNMEASURED;
+      const openAbove = slide === null ? 0 : startedWith.get(slide) ?? 0;
+      const showsFrom = closedY + openAbove;
+      y += above + content;
+      if (!isMoving)
+        closedY += above + (isGuessed ? Math.min(content, UNMEASURED) : content);
+      if (slide !== null)
+        startedWith.set(slide, openAbove + above + content);
+      return {
+        block,
+        form,
+        content,
+        top,
+        showsFrom,
+        bottom: y,
+        isMoving,
+        isSliding: slide !== null,
+        isMeasured: isMeasured || isKept && !hasJustStopped,
+        isRewrapped
+      };
+    });
+    this.kept.set(place, kept);
+    const aimed = placed.find(({ block }) => block.id === view.aim);
+    const aimedY = aimed ? Math.min(aimed.top - view.start, Math.max(view.y, aimed.bottom + view.end - view.height)) : view.y;
+    const shownY = view.restsAt ?? aimedY;
+    this.view = { y: shownY, height: view.height };
+    const topmostIn = (listEnd) => Math.min(shownY, Math.max(0, listEnd + view.end - view.height));
+    const from = topmostIn(y);
+    const closedFrom = topmostIn(closedY);
+    const to = shownY + view.height;
+    const reach = isOnlyView ? 0 : view.height;
+    let toMeasure = isOnlyView ? 0 : MEASURED_PER_DRAW;
+    let isLeftUnmeasured = false;
+    const isDrawn = placed.map(({ block, top, showsFrom, bottom, isMoving, isSliding, isMeasured, isRewrapped }) => {
+      const isNear = bottom > closedFrom - reach && showsFrom < to + reach;
+      const isOpen = block.kind === "row" && isOpenRow2(block);
+      if (isNear || isOpen || isMoving && !isSliding)
+        return true;
+      if (isMeasured)
+        return false;
+      if (top < from && !isRewrapped)
+        return true;
+      if (isMoving)
+        return false;
+      if (toMeasure > 0)
+        return toMeasure-- > 0;
+      isLeftUnmeasured = true;
+      return false;
+    });
+    const parts = [];
+    this.drawn = { from: -Infinity, to: Infinity };
+    placed.forEach(({ block, form, content, top, showsFrom, bottom, isMoving }, index) => {
+      if (isDrawn[index]) {
+        forms.set(block.id, form);
+        parts.push({ is: "block", index });
+        return;
+      }
+      if (bottom <= from)
+        this.drawn.from = bottom;
+      else
+        this.drawn.to = Math.min(this.drawn.to, showsFrom);
+      if (isMoving) {
+        parts.push({ is: "box", index, height: content });
+        return;
+      }
+      const space = parts.at(-1);
+      if (space?.is === "space") {
+        space.height += bottom - top;
+        space.ids.push(block.id);
+      } else
+        parts.push({ is: "space", ids: [block.id], height: bottom - top });
+    });
+    this.last = { place, wrapsAt, forms, movingWhole };
+    const isMoreDue = isLeftUnmeasured || isSettling || isOnlyView && forms.size < items.length;
+    this.nextAt = isMoreDue ? now + NEXT_FRAME_MS : null;
+    return parts;
+  }
+}
+var leftOutOf = ({ lastDrawn }) => {
+  return (id) => lastDrawn !== null && !lastDrawn.has(id);
+};
+var isStill = (tracked, now) => tracked !== undefined && trackedTimes(tracked).every((at) => at <= now);
+function slideOf(id, { track, glide, blockSwap }) {
+  if (glide === null || blockSwap !== null)
+    return null;
+  const { state, since } = track;
+  const isLeaving = state === "leaving";
+  const isOpening = state === "entering" || !isMoving(state);
+  if (!isLeaving && !(isOpening && glide.waitsForSpace))
+    return null;
+  const isTurnedBack = isLeaving ? glide.shutAt === null || glide.shutAt < since + HOLD_MS : glide.opensAt === null || glide.shutForMs !== null;
+  return isTurnedBack ? id : isLeaving ? `leaving ${since}` : `entering ${glide.opensAt}`;
+}
+function lastUnder(blocks, at) {
+  if (blocks[at]?.kind !== "pr")
+    return at;
+  const next = blocks.findIndex((b, i) => i > at && b.kind !== "heading" && b.kind !== "row");
+  return (next < 0 ? blocks.length : next) - 1;
+}
+
+// src/paint-row-mark.ts
+import { div as div8 } from "gpui-kit";
+
+// src/unseen-space.ts
+var AT_ONCE_SPRING = { response: 1, damping: 1, epsilon: 0.5 };
+var EMPTY_SHARE = 1 / 4;
+
+class UnseenSpace {
+  window = null;
+  spans = new Map;
+  listEnd = 0;
+  leftOut = new Set;
+  shut = new Set;
+  atOnce = new Set;
+  look(window2) {
+    this.window = window2 !== null && window2.height > 0 ? window2 : null;
+  }
+  close(shut) {
+    const starting = [...shut].filter((id) => !this.shut.has(id));
+    const kept = [...this.atOnce].filter((id) => shut.has(id));
+    this.atOnce = new Set([...kept, ...this.unseenOf(starting, shut)]);
+    this.shut = new Set(shut);
+  }
+  isAtOnce(id) {
+    return this.atOnce.has(id);
+  }
+  drew(items, parts) {
+    this.spans = new Map;
+    this.leftOut = new Set(parts.flatMap((part) => part.is === "space" ? part.ids : []));
+    let y = EDGE;
+    for (const part of parts) {
+      const item = part.is === "space" ? undefined : items[part.index];
+      const ids = part.is === "space" ? part.ids : item ? [item.block.id] : [];
+      const height = part.is === "block" ? item?.height ?? 0 : part.height;
+      const isShut = ids.every((id) => this.shut.has(id));
+      const top = y + (item?.above ?? 0);
+      y = isShut ? y : top + height;
+      for (const id of ids)
+        this.spans.set(id, { top, bottom: y });
+    }
+    this.listEnd = y + END_SPACE;
+  }
+  isInWindow(id, { y, height }) {
+    const span = this.leftOut.has(id) ? undefined : this.spans.get(id);
+    if (span === undefined)
+      return false;
+    const isRoomForLine = height - EDGE - END_SPACE >= LINE_PT;
+    const [from, to] = isRoomForLine ? [y + EDGE, y + height - END_SPACE] : [y, y + height];
+    const seen = Math.min(span.bottom, to) - Math.max(span.top, from);
+    return isRoomForLine ? seen >= Math.min(LINE_PT, span.bottom - span.top) : seen > 0;
+  }
+  spanOf(id) {
+    return this.spans.get(id);
+  }
+  sideOf(id, { y, height }) {
+    const span = this.spans.get(id);
+    if (span === undefined || height === 0)
+      return "in";
+    if (span.bottom <= y + EDGE)
+      return "above";
+    return span.top >= y + height - END_SPACE ? "below" : "in";
+  }
+  unseenOf(starting, shut) {
+    if (this.window === null || starting.length === 0)
+      return [];
+    const from = this.window.y;
+    const to = from + this.window.height;
+    const isRowKeptInWindow = [...this.spans].some(([id, { top, bottom }]) => !shut.has(id) && bottom > from + EDGE && top < to - END_SPACE);
+    const isAtEnd = this.listEnd - to < 1;
+    const closesAbove = isRowKeptInWindow ? isAtEnd ? from : -Infinity : from + this.window.height * EMPTY_SHARE;
+    return starting.filter((id) => {
+      const span = this.spans.get(id);
+      return span !== undefined && (span.bottom <= closesAbove || span.top >= to);
+    });
+  }
+}
+
+// src/paint-row-mark.ts
+var MARK = "selected row mark";
+var ROUNDING = 1;
+function rowMark2({ block, above, height = 0, isSettled }, room) {
+  const hasField = block.kind === "row" && block.field !== null;
+  const shown = room === null ? height : Math.max(0, Math.min(height, Math.floor(room) - ROUNDING));
+  const top = above - EDGE + (hasField ? height - shown : 0);
+  const tall = EDGE + shown + END_SPACE;
+  return {
+    key: MARK,
+    isMeasured: isSettled && height > 0,
+    draw: () => div8().id(MARK).flex_none().mt(top).h(tall).mb(-top - tall)
+  };
+}
+function arrivalMark({ above, block }, arrival) {
+  const isAnchor = block.id === arrival.anchorId;
+  const { from, to } = isAnchor ? arrival : { from: arrival.restsAt, to: arrival.restsAt };
+  const { height } = arrival;
+  const slide = to !== null && arrival.isSliding ? from - to : 0;
+  const tall = Math.max(0, Math.floor(height) - ROUNDING);
+  const shortBy = arrival.isDown ? height - tall : 0;
+  const top = above - (slide === 0 ? to ?? from : from) + shortBy;
+  return {
+    key: MARK,
+    isMeasured: to !== null,
+    draw: () => div8().id(`${MARK} ${arrival.begunAt}`).flex_none().relative().top(slide).spring("top", slide === 0 ? AT_ONCE_SPRING : HEIGHT_SPRING).mt(top).h(tall).mb(-top - tall)
+  };
+}
+var isMark = (row) => row.key === MARK;
+
 // src/settled-label.ts
 var settledLabelId = (id) => `settled label ${id}`;
 var settledLabelBoxId = (id) => `settled label box ${id}`;
@@ -20950,39 +21795,6 @@ function workOutTitle(r, sizes) {
   wrappedTitleOf(r, sizes);
   titleCopiesOf(r, sizes);
 }
-
-// src/undo-left.ts
-var UNDO_GAP = partPt("titleStatus", "undo");
-var UNDO_LINE_H = UNDO_GAP + BUTTON_H + LINE_LEADING_PT;
-var undoOf = (r) => r.settled === null ? undefined : r.buttons.find((b) => b.runsOutAt !== undefined);
-var undoWordsAt = (r) => r.settled === null ? 0 : resultWordsPt(r.settled.label, r.settled.labelMark);
-var isUndoShut = (u, now) => u.shutsAt !== null && now >= u.shutsAt;
-function stepUndoLeft(last, was, b, now, isSwapping) {
-  if (b.kind !== "row" || isOpenRow2(b) || undoOf(b) !== undefined || isSwapping)
-    return null;
-  const isSpaceKept = b.settled?.keepsUndoSpace === true;
-  if (last !== null) {
-    if (last.shutsAt === null)
-      return isSpaceKept ? last : { ...last, shutsAt: Math.max(now, last.fadedAt) };
-    return now < last.shutsAt + HEIGHT_SETTLE_MS ? last : null;
-  }
-  if (was?.kind !== "row")
-    return null;
-  const button = undoOf(was);
-  if (button === undefined)
-    return null;
-  const goneAt = button.isOut ? now : Math.min(now, button.runsOutAt ?? now);
-  const fadedAt = Math.max(now, goneAt + HOLD_MS);
-  return {
-    button: { ...button, isSpent: true },
-    wordsAt: undoWordsAt(was),
-    fadedAt,
-    shutsAt: isSpaceKept ? null : fadedAt
-  };
-}
-var undoLeftTimes = (u) => u === null || u.shutsAt === null ? [] : [u.shutsAt, u.shutsAt + HEIGHT_SETTLE_MS];
-var undoLineId = (id) => `undo line ${id}`;
-var undoDrop = (id, left, now, heights) => left !== null && isUndoShut(left, now) ? heights.get(undoLineId(id)) ?? 0 : 0;
 
 // src/warning-line.ts
 var warningOf2 = (b) => b.kind === "row" || b.kind === "pr" || b.kind === "line" ? b.warning ?? null : null;
@@ -21578,77 +22390,6 @@ function contentStrokeEls(key, b, top, p, f, passes, feeds) {
   return [...columnEls, ...arms];
 }
 
-// src/unseen-space.ts
-var AT_ONCE_SPRING = { response: 1, damping: 1, epsilon: 0.5 };
-var EMPTY_SHARE = 1 / 4;
-
-class UnseenSpace {
-  window = null;
-  spans = new Map;
-  listEnd = 0;
-  leftOut = new Set;
-  shut = new Set;
-  atOnce = new Set;
-  look(window2) {
-    this.window = window2 !== null && window2.height > 0 ? window2 : null;
-  }
-  close(shut) {
-    const starting = [...shut].filter((id) => !this.shut.has(id));
-    const kept = [...this.atOnce].filter((id) => shut.has(id));
-    this.atOnce = new Set([...kept, ...this.unseenOf(starting, shut)]);
-    this.shut = new Set(shut);
-  }
-  isAtOnce(id) {
-    return this.atOnce.has(id);
-  }
-  drew(items, parts) {
-    this.spans = new Map;
-    this.leftOut = new Set(parts.flatMap((part) => part.is === "space" ? part.ids : []));
-    let y = EDGE;
-    for (const part of parts) {
-      const item = part.is === "space" ? undefined : items[part.index];
-      const ids = part.is === "space" ? part.ids : item ? [item.block.id] : [];
-      const height = part.is === "block" ? item?.height ?? 0 : part.height;
-      const isShut = ids.every((id) => this.shut.has(id));
-      const top = y + (item?.above ?? 0);
-      y = isShut ? y : top + height;
-      for (const id of ids)
-        this.spans.set(id, { top, bottom: y });
-    }
-    this.listEnd = y + END_SPACE;
-  }
-  isInWindow(id, { y, height }) {
-    const span = this.leftOut.has(id) ? undefined : this.spans.get(id);
-    if (span === undefined)
-      return false;
-    const isRoomForLine = height - EDGE - END_SPACE >= LINE_PT;
-    const [from, to] = isRoomForLine ? [y + EDGE, y + height - END_SPACE] : [y, y + height];
-    const seen = Math.min(span.bottom, to) - Math.max(span.top, from);
-    return isRoomForLine ? seen >= Math.min(LINE_PT, span.bottom - span.top) : seen > 0;
-  }
-  sideOf(id, { y, height }) {
-    const span = this.spans.get(id);
-    if (span === undefined || height === 0)
-      return "in";
-    if (span.bottom <= y + EDGE)
-      return "above";
-    return span.top >= y + height - END_SPACE ? "below" : "in";
-  }
-  unseenOf(starting, shut) {
-    if (this.window === null || starting.length === 0)
-      return [];
-    const from = this.window.y;
-    const to = from + this.window.height;
-    const isRowKeptInWindow = [...this.spans].some(([id, { top, bottom }]) => !shut.has(id) && bottom > from + EDGE && top < to - END_SPACE);
-    const isAtEnd = this.listEnd - to < 1;
-    const closesAbove = isRowKeptInWindow ? isAtEnd ? from : -Infinity : from + this.window.height * EMPTY_SHARE;
-    return starting.filter((id) => {
-      const span = this.spans.get(id);
-      return span !== undefined && (span.bottom <= closesAbove || span.top >= to);
-    });
-  }
-}
-
 // src/paint-box-fade.ts
 var LEADING_PX = (LINE_HEIGHT - TEXT) / 2;
 var slidePxOf = (b) => Math.min(SLIDE_PX, padOf(b) + LEADING_PX);
@@ -21851,7 +22592,7 @@ function* spacedRows(blocks, p, el) {
       const surfaceId = `surface ${key}`;
       const surface = b.kind === "since" ? [fade(sinceSurfaceEl(surfaceId, p), surfaceId)] : [];
       const drawing = isKindFaded ? kindFadeEl(drawn, key, swap, kindSizeOf(b, m, swap, p), boxFadesAt, p) : fade(drawn);
-      return v_flex4().id(`box ${key}`).flex_none().child(spaceEl(s, p, spaceColumns(key))).child(contentEl(b, m, own, slide(drawing), over(key), fade, isSelectionTaken, surface));
+      return v_flex4().id(`box ${key}`).flex_none().on_size_change(p.boxMoved).child(spaceEl(s, p, spaceColumns(key))).child(contentEl(b, m, own, slide(drawing), over(key), fade, isSelectionTaken, surface));
     };
   };
   const keyOf = (part) => {
@@ -21864,11 +22605,13 @@ function* spacedRows(blocks, p, el) {
   const leftOutBy = (part) => part.is === "space" ? part.ids : part.is === "box" ? [drawn[part.index]?.id ?? ""] : [];
   let last = new Map;
   const pick = function* (unseen, isStale) {
-    const parts = p.partsOf ? p.partsOf(items) : items.map((_, index) => ({ is: "block", index }));
+    const { parts, arrival } = p.partsOf?.(items) ?? { parts: wholeParts(items), arrival: null };
     unseen.drew(items, parts);
     p.heights.leaveOut(parts.flatMap(leftOutBy));
     const blockRows = new Map;
     const rows = [];
+    const isAnchorDrawn = parts.some((part) => blockOf(part)?.id === arrival?.anchorId);
+    const markedId = arrival && isAnchorDrawn ? arrival.anchorId : p.selected;
     for (const part of parts) {
       yield;
       const block = blockOf(part);
@@ -21877,8 +22620,8 @@ function* spacedRows(blocks, p, el) {
       if (part.is === "block")
         blockRows.set(part.index, row);
       const item = part.is === "block" ? items[part.index] : undefined;
-      if (item && item.block.id === p.selected)
-        rows.push(rowMark2(item, p.listRoom));
+      if (item && item.block.id === markedId)
+        rows.push(arrival ? arrivalMark(item, arrival) : rowMark2(item, p.listRoom));
       rows.push(row);
     }
     last = blockRows;
@@ -21922,675 +22665,6 @@ class MessageLook {
     const drawn = messageDrawn(state, p.now, p.heights, isResized, (h) => p.boxes.aimedAt(BOX, h, p.now));
     return { draw: () => messageEl(drawn, p), nextAt: messageNextAt(state, p.now) };
   }
-}
-
-// src/block-text.ts
-function readOnce(read) {
-  const known = new WeakMap;
-  return (b) => {
-    const text = known.get(b) ?? read(b);
-    known.set(b, text);
-    return text;
-  };
-}
-var blockText = readOnce((b) => JSON.stringify(b));
-var formOf2 = readOnce((b) => JSON.stringify(b, (key, value) => key === "age" ? undefined : value));
-
-// src/count-left.ts
-var endsAt2 = (c) => c.backAt === null ? c.leftAt + NEXT_FRAME_MS + LEAVE_FADE_MS : c.backAt + ENTER_FADE_MS;
-function stepCountLeft(last, was, b, now) {
-  if (b.kind !== "heading")
-    return null;
-  const isLive = last !== null && now < endsAt2(last);
-  if (b.count !== null)
-    return isLive ? { ...last, backAt: last.backAt ?? now } : null;
-  if (was?.kind === "heading" && was.count !== null)
-    return { count: was.count, leftAt: now, backAt: null };
-  return isLive && last.backAt === null ? last : null;
-}
-var countLeftTimes = (c) => c === null ? [] : [c.leftAt + NEXT_FRAME_MS, endsAt2(c)];
-function countFade(shown, left, now) {
-  const count = shown ?? left?.count ?? null;
-  if (count === null)
-    return null;
-  const isGoing = shown === null && left !== null;
-  const isBack = shown !== null && left?.backAt != null;
-  if (isGoing)
-    return { count, opacity: now === left.leftAt ? 1 : 0, duration: LEAVE_FADE_MS };
-  return { count, opacity: 1, duration: isBack ? ENTER_FADE_MS : 0 };
-}
-
-// src/field-wait.ts
-var MAX_WAIT_MS = HEIGHT_SETTLE_MS - ENTER_FADE_MS;
-function stepFieldWait(last, b, space, now) {
-  if (b.kind !== "row" || !last)
-    return null;
-  const wait = last.fieldWait;
-  if (b.field === null)
-    return wait === null || wait.goneShown !== null ? wait : goneWait(wait, now);
-  if (last.block.kind !== "row" || last.block.field === null)
-    return { since: now, waitMs: null, goneShown: null };
-  if (wait === null || wait.waitMs !== null)
-    return wait;
-  return isGrowingFrom(last.restSpace, space) ? { ...wait, waitMs: now - wait.since + enterDelayMs(space.to, space.from) } : wait;
-}
-function goneWait(w, now) {
-  const opening = fieldOpening(w, now);
-  return opening === null ? null : { ...w, goneShown: opening.isOpen && now >= opening.startsAt };
-}
-function fieldOpening(w, now) {
-  if (w === null)
-    return null;
-  if (w.goneShown !== null)
-    return { isOpen: w.goneShown, startsAt: now, isStopped: true };
-  const fadesAt = w.since + (w.waitMs ?? MAX_WAIT_MS);
-  if (now >= fadesAt + ENTER_FADE_MS)
-    return null;
-  const isOpen = now > w.since && (w.waitMs !== null || now >= fadesAt);
-  return { isOpen, startsAt: fadesAt };
-}
-var fieldTimes = (w) => w === null || w.goneShown !== null ? [] : [w.since + NEXT_FRAME_MS, w.since + (w.waitMs ?? MAX_WAIT_MS) + ENTER_FADE_MS, w.since + MAX_WAIT_MS];
-
-// src/form-back.ts
-var panelLinesOf = (r) => JSON.stringify([
-  r.body.map((l) => [l.part, l.lead, l.text, l.optionIds]),
-  r.buttons.map((b) => [b.id, b.label]),
-  r.field !== null,
-  r.warning ?? null,
-  r.connector ?? null,
-  r.sideBySide ?? null
-]);
-var isBackTo = (s, b) => s?.inAt === null && b.kind === "row" && isSettledRow(s.from) === isSettledRow(b) && s.from.settled?.label === b.settled?.label && isOpenRow2(s.from) === isOpenRow2(b) && (!isOpenRow2(b) || panelLinesOf(s.from) === panelLinesOf(b));
-
-// src/panel-steps.ts
-function timed(now, from, fades) {
-  let at = now;
-  let opacity = from;
-  return fades.map((step) => {
-    const started = { ...step, at, from: opacity };
-    at += Math.max(step.ms, NEXT_FRAME_MS);
-    opacity = step.to;
-    return started;
-  });
-}
-var turnBackSteps = (now, space, height, opacity, titleOpensMs) => timed(now, opacity, turnBackFades(height, space ? spaceNow(space, now) : { x: height, v: 0 }, opacity, titleOpensMs));
-function stepsBackFromLeave(now, glide, space, steps, height) {
-  const shutAt = glide?.shutAt ?? null;
-  const isShutting = shutAt !== null && now > shutAt;
-  const spaceAt = isShutting ? { x: 0, v: 0 } : space ? spaceNow(space, now) : { x: height, v: 0 };
-  return timed(now, steps ? opacityAt(steps, now) : 1, faintWhileGrowingFades(height, spaceAt));
-}
-function closingShownOf(track, heldUntil, now) {
-  if (heldUntil <= track.since)
-    return 0;
-  return 1 - easeOut(Math.min(1, Math.max(0, (now - heldUntil + LEAVE_FADE_MS) / LEAVE_FADE_MS)));
-}
-var faintCloseSteps = (now, steps) => {
-  const opacity = opacityAt(steps, now);
-  return timed(now, opacity, faintCloseFades(opacity));
-};
-function opacityAt(steps, now) {
-  const step = steps.findLast((s) => s.at <= now) ?? steps[0];
-  if (!step)
-    return 0;
-  const share = step.ms > 0 ? Math.min(1, Math.max(0, (now - step.at) / step.ms)) : 1;
-  return step.from + (step.to - step.from) * eased(share, step.isEasedIn);
-}
-function panelShownOf(t, height, now) {
-  if (t.track.state !== "opening")
-    return 1;
-  if (t.panelSteps)
-    return opacityAt(t.panelSteps, now);
-  return easeOut(Math.min(1, Math.max(0, (now - fadeInAt(t, height)) / ENTER_FADE_MS)));
-}
-function closingFormOf(state, block, opened) {
-  const isLeavingMidClose = state === "leaving" && opened !== null && opened !== block;
-  return block.kind === "row" && (state === "closing" || isLeavingMidClose) ? opened : null;
-}
-function panelOf(state, isStart, last, closing, b) {
-  const isLeftPanelShown = last?.swap?.inAt === null && isOpenRow2(last.swap.from) && (state !== "opening" || isBackTo(last.swap, b));
-  const wasPanelFolding = last?.track.state === "opening" || last?.track.state === "closing" && last.opened !== null || isLeftPanelShown;
-  const isFrom = isStart && !wasPanelFolding;
-  if (state === "opening")
-    return isFrom ? 0 : 1;
-  if (closing)
-    return state === "closing" && isFrom ? 1 : 0;
-  return null;
-}
-function panelFadeFromOf(track, last, space, height, drawnAt) {
-  if (track.state !== "opening" || height <= 0)
-    return null;
-  const was = last?.track.state === "opening" && last.track.since === track.since ? last.panelFadeFrom : null;
-  if (was !== null && was !== undefined && was <= drawnAt)
-    return was;
-  return Math.max(track.since + NEXT_FRAME_MS, space.at) + enterDelayMs(height);
-}
-function panelShowsWhole(t, height, contentHeight, now) {
-  if (height <= 0)
-    return false;
-  if (t.track.state === "entering") {
-    const contentFadesAt = (t.glide?.opensAt ?? t.track.since) + NEXT_FRAME_MS + enterDelayMs(contentHeight);
-    return drawsPanel(t.track) && t.glide?.box === "open" && t.glide.isShown && now >= contentFadesAt;
-  }
-  if (t.track.state !== "open" && t.track.state !== "opening")
-    return false;
-  const fadesAt = t.panelSteps ? t.track.since : fadeInAt(t, height);
-  return t.track.state === "open" || now >= fadesAt && !isPanelFaintShort(t, height, now);
-}
-var fadeInAt = (t, height) => t.panelFadeFrom ?? t.track.since + NEXT_FRAME_MS + enterDelayMs(height);
-var isPanelFaint = (t, now) => t.track.state === "opening" && t.panelSteps !== null && now < (t.panelSteps.at(-1)?.at ?? now);
-function isPanelFaintShort(t, height, now) {
-  if (isPanelFaint(t, now))
-    return true;
-  return t.track.state === "opening" && t.panelSteps !== null && isSpaceShort(t, height, now) && opacityAt(t.panelSteps, now) <= FAINT_OPACITY;
-}
-var isSpaceShort = (t, height, now) => t.panelSpace !== null && enterDelayMs(height, spaceNow(t.panelSpace, now)) > 0;
-function closeFadeMs(t, height, now) {
-  const isEasingIn = t.track.state === "opening" && t.panelSteps?.findLast((s) => s.at <= now)?.isEasedIn === true;
-  return isEasingIn && isSpaceShort(t, height, now) ? LEAVE_FADE_MS * panelShownOf(t, height, now) : LEAVE_FADE_MS;
-}
-var addsTitleLine = (opened, b) => b.kind === "row" && b.feedback !== null && !isStatusUnder(b) && !b.isLineWaiting && (isStatusUnder(opened) || opened.feedback?.text !== b.feedback.text);
-var bringsStatusUnder = (was, b) => b.kind === "row" && b.feedback !== null && isStatusUnder(b) && (was?.kind !== "row" || was.feedback?.text !== b.feedback.text);
-var waitsForTitle = (steps) => steps?.[0]?.isEasedIn === true && steps.length > 1;
-function panelPressOf(track, last, closing, b, under, now, isInput, isShown) {
-  if (!isInput)
-    return null;
-  if (track.state === "closing")
-    return track.since === now && isShown && closing && addsTitleLine(closing, b) ? "close" : null;
-  const isUnderNew = under?.since === now && under.isInput && bringsStatusUnder(last?.block, b);
-  const isTurnedBack = last?.track.state === "closing";
-  const isHeldForTitle = last?.swap === null && waitsForTitle(last.panelSteps);
-  return track.state === "opening" && isUnderNew && !isShown && !isTurnedBack && !isHeldForTitle && last?.isPanelPressed !== true ? "open" : null;
-}
-function pressedSteps(now, press, heldUntil, track, height) {
-  const outAt = now + NEXT_FRAME_MS;
-  if (press === "close")
-    return [
-      { at: now, from: 1, to: FAINT_OPACITY, ms: 0 },
-      { at: outAt, from: FAINT_OPACITY, to: 0, ms: Math.max(0, heldUntil - outAt) }
-    ];
-  const delay = height === undefined ? HEIGHT_SETTLE_MS - ENTER_FADE_MS : enterDelayMs(height);
-  const fadeAt = Math.max(outAt, track.since + NEXT_FRAME_MS + delay);
-  const openAt = track.since + moveMs(track);
-  return [
-    { at: now, from: 0, to: FAINT_OPACITY, ms: 0 },
-    { at: fadeAt, from: FAINT_OPACITY, to: 1, ms: Math.max(0, Math.min(ENTER_FADE_MS, openAt - fadeAt)) }
-  ];
-}
-function fadeWithUnder(steps, track, underAt, now) {
-  const fade = steps?.at(-1);
-  if (!steps || !fade || track.state !== "opening" || underAt === null || fade.at <= now)
-    return steps;
-  const at = Math.min(underAt, track.since + moveMs(track) - ENTER_FADE_MS);
-  if (at <= fade.at)
-    return steps;
-  return [...steps.slice(0, -1), { ...fade, at, ms: ENTER_FADE_MS }];
-}
-var pressedCloseSteps = (now, shown) => shown <= FAINT_OPACITY ? timed(now, 0, [{ to: 0, ms: 0 }]) : timed(now, shown, [{ to: 0, ms: LEAVE_FADE_MS }]);
-function stepPanel(track, last, now, height, press, heldUntil, underAt = null, isShown = true, titleFadesAt = now) {
-  const isStart = track.since === now;
-  const lastSteps = last?.panelSteps ?? null;
-  const none = { steps: null, isPressed: false };
-  const isLeavingWhileOpening = isStart && track.state === "leaving" && last?.track.state === "opening";
-  if (isLeavingWhileOpening && last) {
-    const shown = panelShownOf(last, height ?? 0, now);
-    return { steps: timed(now, shown, [{ to: shown, ms: 0 }]), isPressed: false };
-  }
-  if (track.state === "leaving")
-    return isStart ? none : { steps: lastSteps, isPressed: false };
-  const isClosingUnshown = isStart && track.state === "closing" && last?.track.state === "entering" && !isShown;
-  if (isClosingUnshown)
-    return { steps: timed(now, 0, [{ to: 0, ms: 0 }]), isPressed: false };
-  if (track.state !== "opening" && track.state !== "closing")
-    return none;
-  if (press)
-    return { steps: pressedSteps(now, press, heldUntil, track, height), isPressed: true };
-  const isListedAgain = isStart && track.state === "opening" && last?.track.state === "leaving" && last.opened !== null;
-  if (isListedAgain)
-    return { steps: stepsBackFromLeave(now, last.glide, last.panelSpace, lastSteps, height ?? 0), isPressed: false };
-  if (isStart && track.state === "opening" && last?.track.state === "closing" && last.opened !== null) {
-    const from = lastSteps ? opacityAt(lastSteps, now) : closingShownOf(last.track, last.panelHeldUntil, now);
-    return { steps: turnBackSteps(now, last.panelSpace, height ?? 0, from, titleFadesAt - now), isPressed: false };
-  }
-  if (isStart && track.state === "closing" && last && isPanelFaintShort(last, height ?? 0, now) && lastSteps) {
-    const steps = last.isPanelPressed ? timed(now, 0, [{ to: 0, ms: 0 }]) : faintCloseSteps(now, lastSteps);
-    return { steps, isPressed: false };
-  }
-  const isClosingWhileFadingIn = isStart && track.state === "closing" && last?.track.state === "opening" && isShown;
-  if (isClosingWhileFadingIn && last) {
-    const shown = panelShownOf(last, height ?? 0, now);
-    return { steps: timed(now, shown, [{ to: 0, ms: closeFadeMs(last, height ?? 0, now) }]), isPressed: false };
-  }
-  const isPressed = last?.isPanelPressed ?? false;
-  const isPressedOpenClosing = isPressed && last?.track.state === "opening" && track.state === "closing";
-  if (isPressedOpenClosing && lastSteps)
-    return { steps: pressedCloseSteps(now, opacityAt(lastSteps, now)), isPressed: false };
-  const isTurnedBack = last?.track.state !== track.state && !isPressed;
-  if (isStart || isTurnedBack)
-    return none;
-  return { steps: isPressed ? fadeWithUnder(lastSteps, track, underAt, now) : lastSteps, isPressed };
-}
-
-// src/form-swap.ts
-var faintFrom = (s) => s.isFaint && s.inAt !== null ? s.inAt + NEXT_FRAME_MS : Infinity;
-var waitShownOf = (s, now) => now >= faintFrom(s) ? FAINT_OPACITY : WAIT_OPACITY;
-function linesShownOf(s, now) {
-  const isFaintBy = (at) => at >= faintFrom(s);
-  if (s.inWait === null)
-    return isFaintBy(now) ? FAINT_OPACITY : 0;
-  const waited = isFaintBy(s.inWait.from + s.inWait.ms) ? FAINT_OPACITY : 0;
-  if (s.inWait.isPressed)
-    return 1;
-  return waited + (1 - waited) * easeOut(Math.min(1, Math.max(0, (now - s.inWait.from - s.inWait.ms) / ENTER_FADE_MS)));
-}
-var endsAt3 = (s) => s.inWait === null ? Infinity : s.inWait.from + s.inWait.ms + ENTER_FADE_MS;
-var MEASURE_WAIT_MS = 100;
-var shownAgeOf = (r) => r.isAgeHidden ? null : r.age;
-var isAgeChanged = (a, b) => shownAgeOf(a) !== shownAgeOf(b) || a.source !== b.source;
-var keepsResult = (was, b) => was.settled !== null && was.feedback === null && !isOpenRow2(b) && b.feedback?.text === was.settled.label;
-function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false, isInput = false) {
-  if (b.kind !== "row" || was?.kind !== "row")
-    return null;
-  const live = last !== null && now < endsAt3(last) ? last : null;
-  const isSettled = isSettledRow(b);
-  if (isSettled === (live ? live.isSettled : isSettledRow(was)))
-    return live;
-  if (live === null && keepsResult(was, b))
-    return null;
-  if (live?.inAt === null) {
-    if (isBackTo(live, b))
-      return {
-        ...live,
-        isSettled,
-        showsAt: now,
-        inAt: now - NEXT_FRAME_MS,
-        isOpenForm: isOpenRow2(b),
-        inWait: { from: now, ms: 0 },
-        isBack: true
-      };
-    return {
-      ...live,
-      isSettled,
-      isMarkFaded: live.isMarkFaded || live.from.mark === null !== (b.mark === null),
-      isAgeSwapped: live.isAgeSwapped || isAgeChanged(live.from, b),
-      isFaint: live.isFaint || isInput
-    };
-  }
-  const isMarkFaded = was.mark === null !== (b.mark === null);
-  const isAgeSwapped = isAgeChanged(was, b);
-  const fromShown = live === null ? 1 : linesShownOf(live, now);
-  const showsAt = now + NEXT_FRAME_MS + leaveFaintMs(fromShown);
-  const swap = {
-    from: was,
-    isSettled,
-    isMarkFaded,
-    isAgeSwapped,
-    since: now,
-    showsAt,
-    leftAt: null,
-    inAt: null,
-    isOpenForm: false,
-    fromShown,
-    panelShown,
-    isUnderAtRest,
-    isFaint: isInput
-  };
-  return { ...swap, restIn: undefined, inWait: null };
-}
-var isTurnedBackOpen = (s) => s?.isBack === true && !s.isSettled;
-var isBackWhole = (s) => isTurnedBackOpen(s) && s !== null && s.panelShown >= 1;
-function closeAfterTurnBack(track, last, now) {
-  const isClockKept = track?.state === "closing" && last?.track.state === "opening" && track.since === last.track.since;
-  const isShownWhole = isBackWhole(last?.swap ?? null);
-  return track && isClockKept && isShownWhole ? { state: "closing", since: now, hasOpenForm: track.hasOpenForm } : track;
-}
-var leaveSwap = (s, now) => s !== null && s.inAt === null && s.leftAt === null && now > s.since ? { ...s, leftAt: now, showsAt: now + leaveFaintMs(s.fromShown) } : s;
-function takeSwap(last, drawn, now, rest) {
-  const s = leaveSwap(last, now);
-  const isTaken = s !== null && s.inAt === null && now >= s.showsAt && isSettledRow(drawn) === s.isSettled;
-  return isTaken ? { ...s, inAt: now, restIn: rest, isOpenForm: drawn.kind === "row" && isOpenRow2(drawn) } : s;
-}
-function waitSwap(s, space, rest, now) {
-  if (s?.inAt === null || s?.inAt === undefined || s.inWait !== null || now <= s.inAt)
-    return s;
-  const isNewHeight = rest === undefined || s.restIn === undefined ? rest !== s.restIn : Math.abs(rest - s.restIn) > HEIGHT_SPRING.epsilon;
-  const isMeasured = isNewHeight || now >= s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS;
-  if (!isMeasured)
-    return s;
-  return { ...s, inWait: { from: now, ms: enterDelayMs(space.to, spaceNow(space, now)) } };
-}
-function pressSwap(s, isPressed, now) {
-  const isWaiting = s !== null && s.inAt !== null && s.inAt < now && (s.inWait === null || now < s.inWait.from + s.inWait.ms);
-  return isPressed && isWaiting ? { ...s, inWait: { from: now, ms: 0, isPressed: true } } : s;
-}
-var swapHoldsUntil = (s, now) => s === null ? 0 : (s.inAt ?? Math.max(s.showsAt, now)) + NEXT_FRAME_MS;
-var swapWaitsUntil = (s) => s?.inAt === null ? s.showsAt + NEXT_FRAME_MS : 0;
-var WAIT_OPACITY = 0.001;
-function swapMotion(s, now) {
-  if (s === null)
-    return null;
-  const { from, isMarkFaded, isAgeSwapped } = s;
-  if (s.inAt === null) {
-    const panel = s.panelShown < 1 ? s.panelShown : null;
-    return {
-      from,
-      isMarkFaded,
-      isAgeSwapped,
-      opacity: now === s.since ? s.fromShown : 0,
-      fadeMs: LEAVE_FADE_MS,
-      panel,
-      isUnderAtRest: s.isUnderAtRest,
-      isWaiting: false
-    };
-  }
-  const isWaiting = s.inWait === null || now < s.inWait.from + s.inWait.ms;
-  const isFaint = now >= faintFrom(s);
-  const fadeMs = s.inWait?.isPressed ? 0 : isWaiting ? isFaint ? FAINT_FADE_MS : 0 : ENTER_FADE_MS;
-  return {
-    from: null,
-    isMarkFaded,
-    isAgeSwapped,
-    opacity: isWaiting ? waitShownOf(s, now) : 1,
-    fadeMs,
-    panel: null,
-    isUnderAtRest: false,
-    isWaiting
-  };
-}
-var swapTimes = (s) => s === null ? [] : [
-  s.since + NEXT_FRAME_MS,
-  s.showsAt,
-  ...s.inAt === null ? [] : [s.inAt + NEXT_FRAME_MS, s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS],
-  ...s.inWait === null ? [] : [s.inWait.from + s.inWait.ms, endsAt3(s)]
-];
-function swapPanelSteps(track, swap, now) {
-  const isOpen = track.state === "opening" || track.state === "open";
-  if (!isOpen || swap === null || swap.isSettled)
-    return null;
-  if (isBackWhole(swap))
-    return { steps: timed(now, 1, [{ to: 1, ms: 0 }]), isWithLines: true };
-  if (swap.isBack === true)
-    return null;
-  if (swap.inAt === null || !swap.isOpenForm || swap.inWait?.isPressed === true)
-    return null;
-  const wait = swap.inWait;
-  const faintAt = faintFrom(swap);
-  const isFaint = faintAt < (wait === null ? Infinity : wait.from + wait.ms);
-  const waited = isFaint ? FAINT_OPACITY : 0;
-  const held = [
-    { at: swap.inAt, from: 0, to: 0, ms: 0 },
-    ...isFaint ? [{ at: faintAt, from: 0, to: FAINT_OPACITY, ms: FAINT_FADE_MS }] : []
-  ];
-  const steps = wait === null ? held : [...held, { at: wait.from + wait.ms, from: waited, to: 1, ms: ENTER_FADE_MS }];
-  return { steps, isWithLines: true };
-}
-
-// src/title-motion.ts
-var isAbove = (height, low) => height !== undefined && height > low + 0.5;
-var boxNow = (g, now) => springStep(g.box, g.boxTo, now - g.boxAt);
-function aimed(g, to, now) {
-  if (to === g.boxTo && (g.fadesAt !== null || !g.isTaller))
-    return g;
-  const box = boxNow(g, now);
-  const opensAt = isAbove(to, g.low) ? now + enterDelayMs(to, box) : null;
-  const fadesAt = g.isTaller ? opensAt : g.fadesAt;
-  return {
-    ...g,
-    box,
-    boxAt: now,
-    boxTo: to,
-    fadesAt,
-    endsAt: Math.max(g.endsAt, now + titleSwapMs(to, box) + FRAME_MS)
-  };
-}
-function growing({ live, low, to, now }, from) {
-  const box = live ? boxNow(live, now) : { x: from, v: 0 };
-  const endsAt = now + 2 * FRAME_MS + HEIGHT_SETTLE_MS;
-  return aimed({
-    isTaller: true,
-    low,
-    since: now,
-    isFromRest: live === null,
-    fadesAt: null,
-    box,
-    boxAt: now,
-    boxTo: live?.boxTo ?? from,
-    endsAt
-  }, to, now);
-}
-function shrinking({ live, low, to, now }, height) {
-  const box = live ? boxNow(live, now) : { x: height, v: 0 };
-  const endsAt = now + HEIGHT_SETTLE_MS + FRAME_MS;
-  return aimed({
-    isTaller: false,
-    low,
-    since: now,
-    isFromRest: live === null,
-    fadesAt: now,
-    box,
-    boxAt: now,
-    boxTo: live?.boxTo ?? height,
-    endsAt
-  }, to, now);
-}
-function stepTitle(last, was, is, now, height, heldMs, isRowMoving) {
-  if (is === null)
-    return null;
-  const live = last !== null && (now < last.endsAt || isRowMoving) ? last : null;
-  const rest = is.height;
-  const to = (is.isOpen || heldMs > 0) && isAbove(height, rest) ? height : rest;
-  const wasOpen = was?.isOpen ?? false;
-  const move = { live, low: rest, to, now };
-  const from = was?.height ?? rest;
-  if (is.isOpen && !wasOpen)
-    return growing({ ...move, low: Math.min(from, live?.low ?? from) }, from);
-  if (!is.isOpen && wasOpen)
-    return isAbove(height, rest) ? shrinking(move, height) : null;
-  if (!live)
-    return null;
-  if (live.isTaller && live.fadesAt === null && now !== live.since && !isAbove(height, live.low))
-    return null;
-  return aimed(live, to, now);
-}
-function titleMotion(g, now) {
-  if (g === null)
-    return null;
-  const isFirstDraw = g.isFromRest && now === g.since;
-  const isTallShown = g.isTaller ? !isFirstDraw && g.fadesAt !== null : isFirstDraw;
-  return {
-    low: g.low,
-    isTaller: g.isTaller,
-    lower: isTallShown ? 1 : 0,
-    fadesAt: g.fadesAt ?? now
-  };
-}
-function choiceTitleHeldUntil(was, is, last, now) {
-  if (was?.kind !== "choice" || is.kind !== "choice" || is.isOpen)
-    return 0;
-  const foldedAt = was.isOpen ? now : last?.isTaller === false ? last.since : null;
-  return foldedAt === null ? 0 : foldedAt + NEXT_FRAME_MS + LEAVE_FADE_MS;
-}
-function titleTimes(g) {
-  if (g === null)
-    return [];
-  return [g.since + NEXT_FRAME_MS, g.fadesAt ?? 0, g.endsAt];
-}
-
-// src/tracked-times.ts
-var trackedTimes = (t) => [
-  ...isMoving(t.track.state) ? [t.track.since + moveMs(t.track)] : [],
-  ...t.glide ? [t.glide.endsAt, t.glide.opensAt ?? 0, t.glide.shutAt ?? 0, t.glide.fadeStopsUntil ?? 0] : [],
-  ...titleTimes(t.title),
-  choiceTitleHeldUntil(t.block, t.block, t.title, t.track.since),
-  ...underTimes(t.under),
-  ...underTimes(t.status),
-  ...underTimes(t.label),
-  ...prTailTimes(t.prTail),
-  ...underTimes(t.warning),
-  ...swapTimes(t.swap),
-  ...fieldTimes(t.fieldWait),
-  ...blockSwapTimes(t.blockSwap),
-  ...countLeftTimes(t.countLeft),
-  ...undoLeftTimes(t.undoLeft),
-  t.panelHeldUntil,
-  ...(t.panelSteps ?? []).flatMap((step) => [step.at, step.at + step.ms])
-];
-
-// src/near-view.ts
-var UNMEASURED = LINE_PT + 2 * ROW_PAD_PT;
-var MEASURED_PER_DRAW = 12;
-
-class NearView {
-  kept = new Map;
-  last = null;
-  drawn = { from: -Infinity, to: Infinity };
-  view = { y: 0, height: 0 };
-  nextAt = null;
-  get lastDrawn() {
-    return this.last?.forms ?? null;
-  }
-  isScrolledTo(y) {
-    return this.view.y === y;
-  }
-  isShortAt(place, y, height) {
-    if (this.last?.place !== place || this.isAt(y, height))
-      return false;
-    return y - height / 2 < this.drawn.from || y + height * 1.5 > this.drawn.to;
-  }
-  isAt(y, height) {
-    return this.view.y === y && this.view.height === height;
-  }
-  forget() {
-    this.last = null;
-    this.nextAt = null;
-  }
-  partsOf(items, view, tracks, now, isFirst) {
-    const { place, wrapsAt } = view;
-    const lastDraw = this.last?.place === place && this.last.wrapsAt === wrapsAt ? this.last : null;
-    const last = lastDraw?.forms ?? null;
-    const was = this.kept.get(place);
-    const isOnlyView = isFirst || last === null;
-    const forms = new Map;
-    const movingWhole = new Set;
-    const kept = new Map;
-    let y = view.start;
-    let closedY = view.start;
-    const startedWith = new Map;
-    let isSettling = false;
-    const placed = items.map(({ block, above, height, isSettled: isSizeSettled, isPanelLeftOut }) => {
-      const form = formOf2(block);
-      const old = was?.get(block.id);
-      const isKept = old !== undefined && old.form === form && old.wrapsAt === wrapsAt;
-      const isRewrapped = old !== undefined && old.form === form && old.wrapsAt !== wrapsAt;
-      const isFromLastDraw = height !== undefined && last?.get(block.id) === form;
-      const tracked = tracks.rows.get(block.id);
-      const isMoving = !isStill(tracked, now);
-      const slide = isMoving && tracked ? slideOf(block.id, tracked) : null;
-      const isMovingWhole = isMoving && slide === null;
-      if (isMovingWhole || isPanelLeftOut)
-        movingWhole.add(block.id);
-      const isSettled = isSizeSettled && !isPanelLeftOut;
-      const hasJustStopped = !isMovingWhole && lastDraw?.movingWhole.has(block.id) === true;
-      const isMeasured = isFromLastDraw && isSettled && !hasJustStopped;
-      isSettling ||= isFromLastDraw && (!isSizeSettled || hasJustStopped);
-      const isRestingForm = isMeasured && (!isMoving || slide !== null);
-      const estimate = isRewrapped ? { form, wrapsAt: "" } : { form: "", wrapsAt };
-      const known = isFromLastDraw ? { ...isRestingForm ? { form, wrapsAt } : estimate, height } : old;
-      if (known)
-        kept.set(block.id, known);
-      const isGuessed = isOnlyView && !isFromLastDraw && !isKept && !isRewrapped;
-      const top = y;
-      const content = known?.height ?? UNMEASURED;
-      const openAbove = slide === null ? 0 : startedWith.get(slide) ?? 0;
-      const showsFrom = closedY + openAbove;
-      y += above + content;
-      if (!isMoving)
-        closedY += above + (isGuessed ? Math.min(content, UNMEASURED) : content);
-      if (slide !== null)
-        startedWith.set(slide, openAbove + above + content);
-      return {
-        block,
-        form,
-        content,
-        top,
-        showsFrom,
-        bottom: y,
-        isMoving,
-        isSliding: slide !== null,
-        isMeasured: isMeasured || isKept && !hasJustStopped,
-        isRewrapped
-      };
-    });
-    this.kept.set(place, kept);
-    const aimed = placed.find(({ block }) => block.id === view.aim);
-    const shownY = aimed ? Math.min(aimed.top - view.start, Math.max(view.y, aimed.bottom + view.end - view.height)) : view.y;
-    this.view = { y: shownY, height: view.height };
-    const topmostIn = (listEnd) => Math.min(shownY, Math.max(0, listEnd + view.end - view.height));
-    const from = topmostIn(y);
-    const closedFrom = topmostIn(closedY);
-    const to = shownY + view.height;
-    const reach = isOnlyView ? 0 : view.height;
-    let toMeasure = isOnlyView ? 0 : MEASURED_PER_DRAW;
-    let isLeftUnmeasured = false;
-    const isDrawn = placed.map(({ block, top, showsFrom, bottom, isMoving, isSliding, isMeasured, isRewrapped }) => {
-      const isNear = bottom > closedFrom - reach && showsFrom < to + reach;
-      const isOpen = block.kind === "row" && isOpenRow2(block);
-      if (isNear || isOpen || isMoving && !isSliding)
-        return true;
-      if (isMeasured)
-        return false;
-      if (top < from && !isRewrapped)
-        return true;
-      if (isMoving)
-        return false;
-      if (toMeasure > 0)
-        return toMeasure-- > 0;
-      isLeftUnmeasured = true;
-      return false;
-    });
-    const parts = [];
-    this.drawn = { from: -Infinity, to: Infinity };
-    placed.forEach(({ block, form, content, top, showsFrom, bottom, isMoving }, index) => {
-      if (isDrawn[index]) {
-        forms.set(block.id, form);
-        parts.push({ is: "block", index });
-        return;
-      }
-      if (bottom <= from)
-        this.drawn.from = bottom;
-      else
-        this.drawn.to = Math.min(this.drawn.to, showsFrom);
-      if (isMoving) {
-        parts.push({ is: "box", index, height: content });
-        return;
-      }
-      const space = parts.at(-1);
-      if (space?.is === "space") {
-        space.height += bottom - top;
-        space.ids.push(block.id);
-      } else
-        parts.push({ is: "space", ids: [block.id], height: bottom - top });
-    });
-    this.last = { place, wrapsAt, forms, movingWhole };
-    const isMoreDue = isLeftUnmeasured || isSettling || isOnlyView && forms.size < items.length;
-    this.nextAt = isMoreDue ? now + NEXT_FRAME_MS : null;
-    return parts;
-  }
-}
-var leftOutOf = ({ lastDrawn }) => {
-  return (id) => lastDrawn !== null && !lastDrawn.has(id);
-};
-var isStill = (tracked, now) => tracked !== undefined && trackedTimes(tracked).every((at) => at <= now);
-function slideOf(id, { track, glide, blockSwap }) {
-  if (glide === null || blockSwap !== null)
-    return null;
-  const { state, since } = track;
-  const isLeaving = state === "leaving";
-  const isOpening = state === "entering" || !isMoving(state);
-  if (!isLeaving && !(isOpening && glide.waitsForSpace))
-    return null;
-  const isTurnedBack = isLeaving ? glide.shutAt === null || glide.shutAt < since + HOLD_MS : glide.opensAt === null || glide.shutForMs !== null;
-  return isTurnedBack ? id : isLeaving ? `leaving ${since}` : `entering ${glide.opensAt}`;
 }
 
 // src/slide.ts
@@ -22760,6 +22834,7 @@ var firstMemory = (pages) => ({
   insets: new InsetWraps,
   near: new NearView,
   unseen: new UnseenSpace,
+  lock: null,
   slide: FIRST_PAGE
 });
 var nextMemory = (last) => ({
@@ -23152,11 +23227,35 @@ function keyMove(key, tabs, blocks, typing, isHelpShown = false, isBehind = () =
   const lineButtons = (b) => b.kind === "line" || b.kind === "banner" || b.kind === "heading" ? b.buttons : b.kind === "empty" ? b.under?.buttons ?? [] : [];
   const pressedOf = (buttons) => buttons.find((b) => b.hotkey === key && !b.isOut);
   const pressed = pressedOf(selected?.buttons ?? []);
-  if (selected && pressed)
-    return onShown(selected, { is: "press", button: pressed, rowId: selected.id });
+  if (selected && pressed) {
+    const isUnseen = isLockable(pressed) && !isBehind(selected.id) && isOutOfView(selected.id, pressed);
+    return isUnseen ? { is: "show-button", button: pressed, rowId: selected.id } : onShown(selected, { is: "press", button: pressed, rowId: selected.id });
+  }
   const line = blocks.find((b) => pressedOf(lineButtons(b)));
   const linePressed = line && !isBehind(line.id) ? pressedOf(lineButtons(line)) : undefined;
   return linePressed ? { is: "press", button: linePressed, rowId: null } : null;
+}
+
+// src/fold-all.ts
+var foldOf = (does) => does?.is === "view" && ("toggleFold" in does.change) ? does.change.toggleFold : null;
+function foldIn(b) {
+  if (b.kind === "fold")
+    return foldOf({ is: "view", change: b.change });
+  return b.kind === "goal" || b.kind === "work" ? foldOf(b.toggle?.does) : null;
+}
+var scopedFoldsIn = (blocks) => blocks.map(foldIn).filter((id) => id !== null);
+function scopedFoldAll(open, drawn, isOpening) {
+  const opening = isFoldAllOpening(drawn.some((id) => open.has(id)), isOpening);
+  for (const id of drawn) {
+    if (opening)
+      open.add(id);
+    else
+      open.delete(id);
+  }
+}
+function foldClickOpens(does, ui, view) {
+  const id = foldOf(does);
+  return id === null ? null : !isStatusFoldOpen(tabFolds(view, "overview"), ui, id);
 }
 
 // src/go-to-ask.ts
@@ -23356,40 +23455,14 @@ var aheadOn = ({ page, list }) => ({
   all: list && { list, rows: list.drawn },
   runs: null
 });
-var rowIn = (blocks, rowId) => blocks.find((b) => b.kind === "row" && b.id === rowId);
-function asksAnew(was, now, button) {
-  if (was === undefined || now === undefined)
-    return false;
-  const before = was.buttons.find((b) => b.hotkey === button.hotkey);
-  const isOtherAnswer = before !== undefined && before.label !== button.label;
-  return was.title !== now.title || isOtherAnswer;
-}
 
 class KeyMoves {
   pane;
   rowsAhead = 0;
-  pressed = null;
   constructor(pane) {
     this.pane = pane;
   }
-  isTooSoonOn(rowId, button, blocks) {
-    if (this.pressed === null || button.does.is === "type")
-      return false;
-    const { rowId: pressedId, row, at, movedAt } = this.pressed;
-    const isJustPressed = Date.now() < at + PRESS_GUARD_MS && this.pane.movedAt === movedAt;
-    return isJustPressed && (rowId !== pressedId || asksAnew(row, rowIn(blocks, rowId), button));
-  }
-  pressedOn(rowId, blocks = this.pane.blocks) {
-    this.pressed = { rowId, row: rowIn(blocks, rowId), at: Date.now(), movedAt: this.pane.movedAt };
-  }
-  press(drawn, button, rowId, cx) {
-    if (rowId !== null && this.isTooSoonOn(rowId, button, drawn.blocks))
-      return;
-    this.pane.pressButton(drawn, button, { isKey: true, isAll: false }, cx);
-    if (rowId !== null)
-      this.pressedOn(rowId, drawn.blocks);
-  }
-  run(drawn, key, typing, cx) {
+  run(drawn, { keystroke: key, is_held: isHeld }, typing, cx) {
     const { pane } = this;
     const ahead = pane.steps.isPageBehind ? pane.nextPages() : null;
     const { place, isHelpShown } = ahead ?? drawn;
@@ -23402,13 +23475,16 @@ class KeyMoves {
     }
     const tabs = ahead ? tabsOf(ahead) : drawn.tabs;
     const isBehind = (blockId) => pane.steps.isBehind(blockId) || blockId === undefined && drawn.page.hasNewPress;
-    const isOutOfView = (blockId) => pane.scroll?.isInView(blockId) === false;
+    const isOutOfView = (blockId, button) => (button ? pane.scroll?.isButtonInView(blockId, button.id) : pane.scroll?.isInView(blockId)) === false;
     const move = keyMove(key, tabs, drawn.blocks, typing, isHelpShown, isBehind, isOutOfView);
     const { here } = (ahead ?? pane.pages).bar;
     const hasNothingToDo = move === null || move.is === "here" && here === null;
     if (hasNothingToDo)
       return false;
     cx.stop_propagation();
+    const canRepeat = move.is === "tab" || move.is === "event" && move.event.type === "step";
+    if (isHeld && !canRepeat)
+      return true;
     const showSelected = () => {
       pane.scroll?.showSelected();
       cx.notify();
@@ -23431,11 +23507,17 @@ class KeyMoves {
       pane.focusTerminal();
     else if (move.is === "show-selected")
       showSelected();
-    else if (move.is === "press")
-      this.press(drawn, move.button, move.rowId, cx);
-    else {
+    else if (move.is === "show-button") {
+      pane.scroll?.showButton(move.rowId, move.button.id);
+      cx.notify();
+    } else if (move.is === "press") {
+      const isWaiting = isLocked(pane.drawn.lock, move.button, Date.now());
+      if (!isWaiting)
+        pane.pressButton(drawn, move.button, { isKey: true, isAll: false }, cx);
+    } else {
       applyKeyEvent(typing === null && ahead ? aheadOn(ahead) : drawn, move.event, cx);
-      if (move.event.type === "step")
+      const isUndoOnAll = move.event.type === "undo-key" && drawn.all !== null;
+      if (move.event.type === "step" || isUndoOnAll)
         showSelected();
     }
     return true;
@@ -23564,7 +23646,7 @@ function typeAhead(of, { keystroke, key_char }, cx) {
     editDraft2(of, draft + key_char, cx);
   return isBackspace || isLetter;
 }
-function openField3({ hint, onEdit, onSubmit, steps, ...of }, hasKeys, focusedTerminal) {
+function openField3({ hint, onEdit, steps, ...of }, hasKeys, focusedTerminal) {
   const { rowId, page, list } = of;
   const draft = draftOf(of);
   const state = TextareaState.new({ placeholder: (list ? list.typingHint : hint) ?? "", value: draft });
@@ -23594,13 +23676,13 @@ function openField3({ hint, onEdit, onSubmit, steps, ...of }, hasKeys, focusedTe
       state.set_value(before);
       edited(text, cx);
     }
-    if (!field.isShown || steps.isBehind(rowId))
+    const isLocked = isSendLockedOn(steps.onScreen?.memory.lock ?? null, rowId, Date.now());
+    if (!field.isShown || steps.isBehind(rowId) || isLocked)
       return;
     if (list)
       list.sendDraft(rowId, cx);
     else
       page.apply(buttonEvents({ is: "send", rowId }, page.ui, "key"), cx);
-    onSubmit();
   });
   state.on("focus", () => {
     field.hasKeys = true;
@@ -26690,6 +26772,264 @@ class PaneWidth {
 import { div as div16 } from "gpui-kit";
 import { ScrollHandle, Scrollbar, v_flex as v_flex7 } from "gpui-base";
 
+// src/arrival.ts
+function placesAtRest(items, isGoing) {
+  let y = EDGE;
+  const placed = items.map(({ block, above, height = 0, isSettled }) => {
+    const top = y + above;
+    y = isGoing(block.id) ? y : top + height;
+    return { block, top, bottom: y, isSettled: isSettled && height > 0 };
+  });
+  return { placed, end: y + END_SPACE };
+}
+var mainButton = ({ buttons }) => buttons.find((b) => b.unmarkedLabel !== undefined) ?? buttons.find((b) => b.isOption) ?? buttons[0];
+var hasNoCancel = (button) => button?.does.is === "press" && isPrPress(button.does.press) && !isMergePress(button.does.press);
+function buttonSpan(rowId, bottom, id, places) {
+  const fromEnd = places.of(rowId, id);
+  return fromEnd && { top: bottom - fromEnd.top, bottom: bottom - fromEnd.bottom };
+}
+var MISS = 1.5;
+var isNear = (sentTo, y) => Math.abs(sentTo - y) <= MISS;
+function isSpanShown({ top, bottom }, { y, height }) {
+  const from = y + EDGE;
+  const to = Math.max(from, y + height - END_SPACE);
+  return top >= from - MISS && Math.min(bottom, top + to - from) <= to + MISS;
+}
+
+class ScrollRange {
+  from;
+  to;
+  height;
+  constructor(from, to, height) {
+    this.from = from;
+    this.to = to;
+    this.height = height;
+  }
+  show({ top, bottom }) {
+    const highest = top - EDGE;
+    const lowest = Math.min(highest, bottom + END_SPACE - this.height);
+    const from = Math.max(this.from, lowest);
+    const to = Math.min(this.to, highest);
+    if (from <= to)
+      Object.assign(this, { from, to });
+  }
+  goNear(top) {
+    this.to = Math.max(this.from, Math.min(this.to, top - EDGE));
+  }
+  at(y) {
+    return Math.min(this.to, Math.max(this.from, y));
+  }
+}
+function restingY(cause, { placed, end }, at, window2, places, heldAt) {
+  const row = placed[at];
+  if (row?.block.kind !== "row")
+    return null;
+  const main = mainButton(row.block);
+  const buttonId = cause.is === "button" ? cause.buttonId : main?.id;
+  const placedButton = buttonId === undefined ? null : buttonSpan(row.block.id, row.bottom, buttonId, places);
+  const button = placedButton ?? (row.isSettled ? row : null);
+  if (button === null)
+    return null;
+  const lowest = Math.max(0, end - window2.height);
+  if (heldAt !== null)
+    return Math.min(lowest, row.top - heldAt);
+  const range = new ScrollRange(0, lowest, window2.height);
+  range.show(button);
+  if (cause.is === "button") {
+    range.show(row);
+    return range.at(window2.y);
+  }
+  range.goNear(row.top);
+  const project = placed.slice(0, at).findLast(({ block }) => block.kind === "project");
+  if (project)
+    range.show({ top: project.top, bottom: button.bottom });
+  const answered = placed.find(({ block }) => block.id === cause.answeredId);
+  if (answered)
+    range.show(answered);
+  const middle = (button.top + button.bottom) / 2;
+  return range.at(cause.pressedAt === null || hasNoCancel(main) ? window2.y : middle - cause.pressedAt);
+}
+function higherOf({ placed }, at, cause) {
+  const answeredAt = cause.is === "opened" ? placed.findIndex(({ block }) => block.id === cause.answeredId) : -1;
+  return placed[answeredAt < 0 ? at : Math.min(at, answeredAt)];
+}
+function beginArrival(start, view) {
+  const { window: window2, lastSpan } = view;
+  const rows = placesAtRest(view.items, view.isGoing);
+  const { placed } = rows;
+  const at = placed.findIndex(({ block }) => block.id === start.id);
+  const row = placed[at];
+  const anchor = higherOf(rows, at, start.cause);
+  if (row === undefined || anchor === undefined || window2.height === 0)
+    return null;
+  const above = placed.slice(0, placed.indexOf(anchor)).findLast(({ block }) => lastSpan(block.id) !== undefined);
+  const shift = above ? (lastSpan(above.block.id)?.bottom ?? above.bottom) - above.bottom : 0;
+  const from = anchor.top + shift - window2.y;
+  const y = Math.max(0, anchor.top - from);
+  return {
+    ...start,
+    begunAt: view.now,
+    anchorId: anchor.block.id,
+    isDown: false,
+    isDrawn: false,
+    isSliding: false,
+    from,
+    to: null,
+    aimedAt: view.now,
+    height: window2.height,
+    y,
+    restsAt: row.top - y,
+    hasArrived: false
+  };
+}
+function anchoredOnRow(last, row, resting) {
+  if (last.to === null)
+    return { ...last, anchorId: last.id, from: row.top - last.y };
+  const to = row.top - (resting ?? last.y);
+  return { ...last, anchorId: last.id, from: to + last.from - last.to, to };
+}
+function aimArrival(before, view) {
+  const rows = placesAtRest(view.items, view.isGoing);
+  const at = rows.placed.findIndex(({ block }) => block.id === before.id);
+  const row = rows.placed[at];
+  if (row === undefined)
+    return null;
+  const isResized = before.to !== null && view.window.height !== before.height;
+  const hasArrived = before.hasArrived || isResized || before.to !== null && view.now >= before.aimedAt + HEIGHT_SETTLE_MS;
+  const resting = restingY(before.cause, rows, at, view.window, view.places, hasArrived ? before.restsAt : null);
+  const changesAnchor = hasArrived && before.anchorId !== before.id;
+  const held = changesAnchor ? undefined : rows.placed.find(({ block }) => block.id === before.anchorId);
+  const last = held ? before : anchoredOnRow(before, row, resting);
+  const anchor = held ?? row;
+  const isAnsweredHeld = last.to === null && last.cause.is === "opened" && view.isHeightHeld(last.cause.answeredId);
+  const waits = !last.isAtOnce && (!last.isDrawn || isAnsweredHeld);
+  const to = resting === null || waits ? last.to : anchor.top - resting;
+  const isMovedOn = to !== last.to;
+  const moved = to === null || last.to === null ? null : to - last.to;
+  const goesAtOnce = moved !== null && (isResized || Math.abs(moved) > view.window.height);
+  const isFirstAim = last.to === null && to !== null;
+  const sought = resting ?? Math.max(0, anchor.top - (last.to ?? last.from));
+  return {
+    ...last,
+    from: goesAtOnce ? last.from + moved : last.from,
+    to,
+    isSliding: isFirstAim ? !last.isAtOnce && Math.abs(to - last.from) <= view.window.height : last.isSliding,
+    isDown: resting !== null && !isNear(resting, view.window.y) ? resting > view.window.y : last.isDown,
+    aimedAt: isMovedOn ? view.now : last.aimedAt,
+    height: view.window.height,
+    y: Math.max(0, sought),
+    restsAt: row.top - sought,
+    hasArrived
+  };
+}
+var arrivesAt = (arrival, now) => {
+  if (arrival === null)
+    return null;
+  if (!arrival.isDrawn && !arrival.isAtOnce)
+    return now + NEXT_FRAME_MS;
+  const at = arrival.aimedAt + HEIGHT_SETTLE_MS;
+  return at > now ? at : null;
+};
+
+// src/button-places.ts
+var KEPT = 400;
+
+class ButtonPlaces {
+  reported = new Map;
+  row = null;
+  measured(key, height) {
+    this.reported.delete(key);
+    this.reported.set(key, height);
+    for (const oldest of this.reported.keys()) {
+      if (this.reported.size <= KEPT)
+        return;
+      this.reported.delete(oldest);
+    }
+  }
+  drew(row, zoom) {
+    this.row = { ...row, zoom };
+  }
+  rowOf(buttonId) {
+    return this.row?.parts.some((part) => part.buttonIds.includes(buttonId)) ? this.row.id : null;
+  }
+  of(rowId, buttonId) {
+    if (this.row?.id !== rowId)
+      return null;
+    const { parts, zoom, pad } = this.row;
+    const at = parts.findIndex((part) => part.buttonIds.includes(buttonId));
+    const part = parts[at];
+    if (part === undefined)
+      return null;
+    const heights = parts.slice(at).map(({ key }) => this.reported.get(key));
+    if (!heights.every((height) => height !== undefined))
+      return null;
+    const [own = 0, ...under] = heights.map((height) => height / zoom);
+    const bottom = under.reduce((sum, height) => sum + height, pad);
+    return { top: bottom + own - part.above, bottom };
+  }
+}
+
+// src/arrivals.ts
+class Arrivals {
+  places = new ButtonPlaces;
+  shown = null;
+  asked = null;
+  pressed = null;
+  scrolledAt = 0;
+  turn = 0;
+  spanOf(rowId, buttonId, span) {
+    return span === undefined ? null : buttonSpan(rowId, span.bottom, buttonId, this.places);
+  }
+  isShown(rowId, buttonId, span, window2) {
+    const button = this.spanOf(rowId, buttonId, span);
+    return button && isSpanShown(button, window2);
+  }
+  notePress(rowId, buttonId, span, { y }) {
+    const button = this.spanOf(rowId, buttonId, span);
+    this.pressed = button && { rowId, at: (button.top + button.bottom) / 2 - y };
+  }
+  ask(rowId, buttonId) {
+    this.stop();
+    this.asked = { rowId, buttonId };
+  }
+  scrolled() {
+    this.scrolledAt = Date.now();
+    this.stop();
+  }
+  stop() {
+    this.turn += 1;
+    this.shown = null;
+    this.asked = null;
+  }
+  next({ place, selected, answeredId, movedAt, isAtOnce }) {
+    if (selected === null)
+      return null;
+    const start = { place, id: selected, turn: this.turn, movedAt, isAtOnce };
+    if (answeredId !== null && answeredId !== selected) {
+      const hasScrolledSince = this.scrolledAt > movedAt;
+      if (hasScrolledSince)
+        return null;
+      const pressedAt = this.pressed?.rowId === answeredId ? this.pressed.at : null;
+      return { ...start, cause: { is: "opened", answeredId, pressedAt } };
+    }
+    if (this.asked?.rowId === selected)
+      return { ...start, cause: { is: "button", buttonId: this.asked.buttonId } };
+    const { shown } = this;
+    const isSame = shown?.id === selected && shown.place === place && shown.movedAt === movedAt;
+    return isSame ? shown : null;
+  }
+  isHeld(arrival) {
+    return arrival !== null && arrival.turn === this.turn;
+  }
+  drew(arrival, isMoving) {
+    if (arrival !== null && !this.isHeld(arrival))
+      return;
+    this.asked = arrival === null ? this.asked : null;
+    const isOpened = arrival?.cause.is !== "button";
+    this.shown = arrival !== null && (isOpened || isMoving || arrival.to === null) ? { ...arrival, isDrawn: true } : null;
+  }
+}
+
 // src/paint-new-rows.ts
 import { div as div15 } from "gpui-kit";
 import { h_flex as h_flex6 } from "gpui-base";
@@ -26717,8 +27057,6 @@ function newRowsEls(p, scroll, newRows, isLeaving) {
 // src/paint-list.ts
 var LIST_ID = "inbox-list";
 var BAR_LANE = 16;
-var UNREAD_EDGES = { isAbove: true, isBelow: true };
-var edgesOf = (scroll) => listEdges(scroll.offset().y, scroll.viewport_size().height, scroll.content_size().height);
 var EDGES = "list edges";
 var EDGE_READ_LEASE_MS = 1000;
 var CHILDREN_BEFORE = 1;
@@ -26727,12 +27065,6 @@ function childOf2(rows, isIt) {
   return at < 0 ? null : CHILDREN_BEFORE + at;
 }
 var FOLLOW_FRAMES = Math.ceil(1000 / NEXT_FRAME_MS);
-function lastUnder(blocks, at) {
-  if (blocks[at]?.kind !== "pr")
-    return at;
-  const next = blocks.findIndex((b, i) => i > at && b.kind !== "heading" && b.kind !== "row");
-  return (next < 0 ? blocks.length : next) - 1;
-}
 
 class ListScroll {
   memory;
@@ -26745,6 +27077,7 @@ class ListScroll {
   shown = null;
   landing = null;
   reads = new ReadGate(EDGE_READ_LEASE_MS);
+  arrivals = new Arrivals;
   rowSteps = 0;
   shownSteps = 0;
   followed = null;
@@ -26781,6 +27114,19 @@ class ListScroll {
     this.rowSteps += 1;
     this.landing = null;
     this.wanted = null;
+    this.arrivals.stop();
+  }
+  showButton(rowId, buttonId) {
+    this.stopFollowing();
+    this.arrivals.ask(rowId, buttonId);
+  }
+  pressed(button, isOnAll) {
+    const { id } = button;
+    const rowId = this.arrivals.places.rowOf(id);
+    if (rowId !== null)
+      this.arrivals.notePress(rowId, id, this.memory().unseen.spanOf(rowId), this.windowNow());
+    if (isOnAll && isUndo(button))
+      this.showSelected();
   }
   showBlock(id) {
     this.showSelected();
@@ -26794,6 +27140,7 @@ class ListScroll {
     this.followed = null;
     this.landing = null;
     this.wanted = null;
+    this.arrivals.scrolled();
     this.scrolled();
   }
   aimIn(place, selected, rowSteps) {
@@ -26802,8 +27149,10 @@ class ListScroll {
     const isFollowed = this.followed?.place === place && this.followed.id === sought;
     return isAsked || isFollowed ? sought : null;
   }
-  follow(place, { rows, selected, rowSteps, isMoving }) {
-    const id = this.aimIn(place, selected, rowSteps);
+  follow(place, { rows, selected, rowSteps, isMoving, arrival }) {
+    const isArriving = this.arrivals.isHeld(arrival);
+    this.arrivals.drew(arrival, isMoving);
+    const id = isArriving ? arrival.id : this.aimIn(place, selected, rowSteps);
     const isSought = (row) => row.blockId === id;
     const child = id === null || id === selected ? childOf2(rows, isMark) : childOf2(rows, isSought);
     const isMeasured = rows.find(isMark)?.isMeasured ?? false;
@@ -26811,27 +27160,46 @@ class ListScroll {
     this.followed = null;
     if (id === null || child === null)
       return;
-    const framesLeft = isMoving ? FOLLOW_FRAMES : 0;
+    const hasArrived = isArriving && arrival.hasArrived;
+    const framesLeft = isMoving && !hasArrived ? FOLLOW_FRAMES : 0;
     if (isMoving || !isMeasured)
-      this.followed = { place, id, child, framesLeft };
+      this.followed = { place, id, child, framesLeft, drawnHeight: this.windowNow().height };
     else
       this.wanted = null;
-    this.handles.get(place)?.scroll_to_item(child);
+    const isThere = hasArrived && isNear(arrival.y, this.scrolledY(place));
+    if (!isThere)
+      this.handles.get(place)?.scroll_to_item(child);
+  }
+  holdFollowed() {
+    const { followed } = this;
+    const isMarkRight = followed?.place === this.shown && this.windowNow().height === followed.drawnHeight;
+    if (isMarkRight)
+      this.handles.get(followed.place)?.scroll_to_item(followed.child);
   }
   keepUp() {
     const { followed } = this;
     if (followed === null || followed.place !== this.shown || followed.framesLeft === 0)
       return false;
     this.followed = { ...followed, framesLeft: followed.framesLeft - 1 };
-    this.handles.get(followed.place)?.scroll_to_item(followed.child);
+    this.holdFollowed();
     return true;
   }
   isInView(id) {
     if (this.followed?.id === id && this.followed.place === this.shown)
       return true;
+    const window2 = this.windowNow();
+    return window2.height === 0 || this.memory().unseen.isInWindow(id, window2);
+  }
+  isButtonInView(rowId, buttonId) {
+    const window2 = this.windowNow();
+    if (window2.height === 0)
+      return true;
+    const span = this.memory().unseen.spanOf(rowId);
+    return this.arrivals.isShown(rowId, buttonId, span, window2) ?? this.isInView(rowId);
+  }
+  windowNow() {
     const handle = this.shown === null ? undefined : this.handles.get(this.shown);
-    const height = handle?.viewport_size().height ?? 0;
-    return !handle || height === 0 || this.memory().unseen.isInWindow(id, { y: handle.offset().y, height });
+    return { y: handle?.offset().y ?? 0, height: handle?.viewport_size().height ?? 0 };
   }
   landAt(place, { blocks, rows }, opened) {
     const id = opened ?? (this.landing?.place === place ? this.landing.id : null);
@@ -27054,6 +27422,60 @@ var without3 = (map, keys) => {
     out.delete(k);
   return out;
 };
+
+// src/list-parts.ts
+class ListParts {
+  list;
+  near;
+  isOnlyInView;
+  start;
+  arrival = null;
+  constructor(list, near, isOnlyInView, start) {
+    this.list = list;
+    this.near = near;
+    this.isOnlyInView = isOnlyInView;
+    this.start = start;
+  }
+  again(near, isOnlyInView) {
+    this.near = near;
+    this.isOnlyInView = isOnlyInView;
+    this.list.now = Date.now();
+  }
+  of(items) {
+    const { scroll, place, heightBeforeRead, aim, wrapsAt, moved, lastUnseen, now } = this.list;
+    const { y, height: readHeight } = scroll.readAt(place);
+    const height = readHeight > 0 ? readHeight : heightBeforeRead;
+    const isGoing = (id) => {
+      const m = moved.motion.get(id);
+      return m?.state === "leaving" && m.box === "shut";
+    };
+    const { places } = scroll.arrivals;
+    this.arrive({
+      items,
+      isGoing,
+      window: { y, height },
+      places,
+      isHeightHeld: (id) => moved.motion.get(id)?.isHeightHeld ?? false,
+      lastSpan: (id) => lastUnseen.spanOf(id),
+      now
+    });
+    const { arrival } = this;
+    if (this.near === null)
+      return { parts: wholeParts(items), arrival };
+    const view = { place, y, height, start: EDGE, end: END_SPACE, aim: arrival ? null : aim(), wrapsAt };
+    const restsAt = arrival?.y ?? null;
+    return { parts: this.near.partsOf(items, { ...view, restsAt }, moved.tracks, now, this.isOnlyInView), arrival };
+  }
+  arrive(view) {
+    if (!this.list.scroll.arrivals.isHeld(this.start)) {
+      this.arrival = null;
+      return;
+    }
+    const begun = "from" in this.start ? this.start : beginArrival(this.start, view);
+    this.arrival = begun && aimArrival(begun, view);
+    this.start = this.arrival;
+  }
+}
 
 // src/moved-blocks.ts
 function heaviestRun(at, weights) {
@@ -27695,8 +28117,8 @@ var sizeReportsOf = (host, memory, zoom) => (key, isWidthDrawn, blockId) => {
 };
 
 // src/paint-blocks.ts
-import { div as div42 } from "gpui-kit";
-import { h_flex as h_flex24, v_flex as v_flex22 } from "gpui-base";
+import { div as div43 } from "gpui-kit";
+import { h_flex as h_flex24, v_flex as v_flex23 } from "gpui-base";
 
 // src/paint-empty.ts
 import { div as div21 } from "gpui-kit";
@@ -28077,8 +28499,8 @@ function workEl(b, p, isInert) {
 }
 
 // src/paint-row.ts
-import { div as div38 } from "gpui-kit";
-import { h_flex as h_flex20, v_flex as v_flex18 } from "gpui-base";
+import { div as div39 } from "gpui-kit";
+import { h_flex as h_flex20, v_flex as v_flex19 } from "gpui-base";
 
 // src/paint-title-text.ts
 import { div as div29 } from "gpui-kit";
@@ -28320,15 +28742,151 @@ function addedLinesEls(r, lines, els, p, isLeft) {
   ];
 }
 
-// src/paint-tree.ts
+// src/paint-row-panel.ts
+import { div as div37 } from "gpui-kit";
+import { v_flex as v_flex18 } from "gpui-base";
+
+// src/paint-body-line.ts
+import { h_flex as h_flex16 } from "gpui-base";
+
+// src/paint-text.ts
+import { div as div32 } from "gpui-kit";
+import { h_flex as h_flex15 } from "gpui-base";
+
+// src/paint-parted.ts
 import { div as div31 } from "gpui-kit";
 import { h_flex as h_flex14 } from "gpui-base";
+var SEP_W = 9.5;
+function partedEl(parts, dotColor) {
+  const slot = (n) => h_flex14().flex_none().w(SEP_W).justify_center().text_color(dotColor).when(n > 0, (e) => e.child("·"));
+  const items = parts.map((part, n) => h_flex14().items_start().min_w(0).max_w_full().child(slot(n)).child(div31().min_w(0).child(part)));
+  return div31().overflow_hidden().min_w(0).child(h_flex14().flex_wrap().items_start().ml(-SEP_W).children(items));
+}
+
+// src/paint-text.ts
+var wordEls = (text, color) => text.split(" ").filter((word) => word).map((word) => statusPartEl(`${word}${NO_BREAK_SPACE2}`).text_color(color));
+var CODE_FILL_SHARE = 0.12;
+function pieceEl(s, style) {
+  let piece = div32().min_w(0).max_w_full().child(s.text);
+  if (s.isLinkAddress)
+    piece = piece.text_color(style.mutedColor);
+  if (s.bold)
+    piece = piece.font_semibold();
+  if (s.italic)
+    piece = piece.italic();
+  if (s.strike)
+    piece = piece.line_through();
+  if (s.link)
+    piece = piece.underline();
+  if (!s.code)
+    return piece;
+  if (style.mono)
+    piece = piece.font_family(style.mono);
+  return piece.bg(style.codeFill).rounded(3).px(2);
+}
+function styledWordEl(parts, style) {
+  const els = parts.map((part) => typeof part === "string" ? part : pieceEl(part, style));
+  const [only] = els;
+  return only && els.length === 1 ? only : h_flex15().min_w(0).max_w_full().items_baseline().children(els);
+}
+function styledTextEl(words, color, mono, t) {
+  const style = { mutedColor: t.muted, codeFill: tint(color, CODE_FILL_SHARE), mono };
+  return h_flex15().flex_wrap().whitespace_normal().text_color(color).children(words.map((word) => typeof word === "string" ? word : styledWordEl(word, style)));
+}
+var partedTextEl = (text, color, indent, t) => text.includes(DOT) ? div32().pl(indent).pt(INSIDE_GAP).child(partedEl(text.split(DOT).map((part) => statusPartEl(part).text_color(color)), t.muted)) : lineEl(text, color, indent);
+var labelMarkEl = (mark, color) => lineEl(mark, color, 0).flex_none().w(RESPONSE_LEAD_PT);
+function resultEl(text, color, indent, t, mark = "") {
+  const words = responseWords(text);
+  const el = partedTextEl(words ?? text, color, 0, t);
+  if (words === null && mark === "")
+    return el.pl(indent);
+  return h_flex15().items_start().min_w(0).pl(indent).children(mark === "" ? [] : [labelMarkEl(mark, color)]).children(words === null ? [] : [responseArrowEl(color)]).child(div32().flex_1().min_w(0).child(el));
+}
+function feedbackEl(id, f, p) {
+  const { t } = p;
+  const color = resultTintOf(id, f, p) ?? colorOf(t, f.tone);
+  const isUnderWay = f.tone === "muted" && !isDoneResult(f.source ?? null);
+  const cut = f.aged?.lead.length ?? f.text.length;
+  if (isUnderWay || cut >= f.text.length)
+    return resultEl(f.text, color, 0, t).pt(CONTROL_GAP);
+  const lead = f.text.slice(0, cut);
+  const sent = responseWords(lead);
+  const line = h_flex15().flex_wrap().children([...wordEls(sent ?? lead, color), ...wordEls(f.text.slice(cut), faintOf(t))]);
+  if (sent === null)
+    return line.pt(CONTROL_GAP);
+  return h_flex15().items_start().pt(CONTROL_GAP).child(responseArrowEl(color)).child(line.flex_1().min_w(0));
+}
+
+// src/paint-body-line.ts
+var bodyLineEl = (l, above, p, x, isSelected) => {
+  const { t } = p;
+  const textColor = l.color ?? bodyTextColor(t, l, isSelected ? selectedFillOf(t) : t.background);
+  const textX = partX(l.part, x) + (l.isOptionNote ? BUTTON_LABEL_X : 0);
+  const isResult = l.part === "result" || l.part === "titleStatus";
+  const line = l.words ? styledTextEl(l.words, textColor, p.mono, t).pl(textX).pt(above) : l.lead ? h_flex16().flex_wrap().pl(textX).pt(above).children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)]) : isResult ? resultEl(l.text, textColor, textX, t, l.labelMark).pt(above) : partedTextEl(l.text, textColor, textX, t).pt(above);
+  return line.relative().children(l.trunk ? [l.trunk] : []);
+};
+
+// src/paint-source-line.ts
+import { div as div33 } from "gpui-kit";
+import { h_flex as h_flex17, v_flex as v_flex17 } from "gpui-base";
+var FIRST_TO_SHRINK = 1e9;
+var cutEl = (text, { shrink, least, most }) => div33().flex_shrink(shrink).min_w(least).when(most !== undefined, (e) => e.max_w(most ?? 0)).truncate().child(text);
+var isCut = ({ shrink, most }) => shrink > 0 || most !== undefined;
+var fromEls = ({ name, origin, nameShare, originShare }) => [
+  ...name ? [cutEl(name, nameShare)] : [],
+  ...origin ? [isCut(originShare) ? cutEl(origin, originShare) : div33().flex_none().child(origin)] : []
+];
+var endingBoxEl = (shares) => h_flex17().flex_shrink(shares.ending.shrink).min_w(shares.ending.least).children(fromEls(shares));
+function openFromLineEl({ lead, ...from }, place, p) {
+  const shares = lineShares(lead, from, { room: place.room }, p.heights);
+  return h_flex17().min_w(0).pl(place.left).pt(place.above).text_color(p.t.muted).children(lead && shares.hasLead ? [cutEl(lead, shares.lead)] : []).child(endingBoxEl(shares));
+}
+var isClosingOn = (m) => Boolean(m?.closing);
+function endingEl(r, shares, swap, m, p) {
+  if (shares === null || !(shares.name || shares.origin))
+    return [];
+  const id = `from ${r.id}`;
+  const el = endingBoxEl(shares).id(id).when(isClosingOn(m), (e) => e.flex_shrink(FIRST_TO_SHRINK).min_w(0).overflow_hidden());
+  if (swap !== null)
+    return [el.opacity(swap.opacity).transition("opacity", { duration: swap.fadeMs, easing: "ease-out" })];
+  const fade = panelFadeOf(r, m, p);
+  return [fade === null ? el : fadeEl(el, id, fade.opacity, fade, p)];
+}
+function sourceLineEl(r, shown, swap, m, p, place, faded) {
+  const { source, opens } = shown;
+  const { left, room, ageRoom, age } = place;
+  const line = h_flex17().id(`source line ${r.id}`).relative().min_w(0).pl(left);
+  if (source === undefined)
+    return age.length > 0 ? line.children(age) : null;
+  const isWrapped = shown.isPlainSource === true;
+  const lines = isWrapped ? sourceLinesOf(shown, source, p.heights) : { above: null, last: source };
+  const isUnmeasured = lines === null;
+  const lastText = lines?.last ?? source;
+  const { from } = m?.closing ?? shown;
+  const shares = from && lines !== null ? lineShares(lastText, from, { room: room - ageRoom, isContinued: lines.above !== null }, p.heights) : null;
+  const isSharing = shares !== null && !isClosingOn(m);
+  const isLastShown = !isSharing || shares.hasLead;
+  const opensSession = opens !== undefined && !isWrapped;
+  const sourceEl = div33().id(`source ${r.id}`).flex_shrink(isSharing ? shares.lead.shrink : 1).min_w(isSharing ? shares.lead.least : 0).when(!isUnmeasured, (e) => e.truncate()).when(isUnmeasured, (e) => e.whitespace_normal()).when(isUnmeasured && !isOpenRow2(r), (e) => e.max_h(HELD_STEP_LINES * LINE_HEIGHT).overflow_hidden()).when(opensSession, (e) => ownPressEl(e, p).hover((s) => s.text_color(p.t.foreground)).active((s) => s.text_color(p.t.foreground)).on_click((e, cx) => {
+    cx.stop_propagation();
+    if (p.takesClick(e, null) && opens !== undefined)
+      p.open(opens, cx);
+  })).child(lastText);
+  const copies = isWrapped ? sourceCopiesOf(shown, source, p.heights) : [];
+  const copyEl = ({ key, text }) => div33().id(`copy ${key}`).absolute().top(0).left(0).right(ageRoom).opacity(0).on_size_change(p.sizeReport(key, true)).child(text);
+  return line.child(v_flex17().flex_1().min_w(0).relative().text_color(p.t.muted).children(copies.map(copyEl)).children(lines?.above ? [faded(div33().id(`source above ${r.id}`).pr(ageRoom).child(lines.above))] : []).child(h_flex17().min_w(0).children(isLastShown ? [faded(sourceEl)] : []).children(endingEl(r, shares, swap, m, p)).children(age)));
+}
+
+// src/paint-tree.ts
+import { div as div34 } from "gpui-kit";
+import { h_flex as h_flex18 } from "gpui-base";
 var connectorColor = (t, isSelected) => lineColor(t, isSelected ? selectedFillOf(t) : t.background);
 var trunkEl = (x, color, top, height) => {
-  const el = div31().absolute().left(x.trunk).top(top).w(1).border_l_1().border_color(color);
+  const el = div34().absolute().left(x.trunk).top(top).w(1).border_l_1().border_color(color);
   return height === null ? el.bottom(0) : el.h(height);
 };
-var armEl = (x, color, top = "50%") => div31().absolute().left(x.trunk).top(top).w(x.armEnd - x.trunk).h(1).border_t_1().border_color(color);
+var armEl = (x, color, top = "50%") => div34().absolute().left(x.trunk).top(top).w(x.armEnd - x.trunk).h(1).border_t_1().border_color(color);
 var answerKey2 = (buttonId) => `answer ${buttonId}`;
 var branchWidthOf = (b, p) => (b.unmarkedLabel === undefined ? undefined : p.heights.widthOf(markedKey(b))) ?? p.heights.widthOf(answerKey2(b.id)) ?? null;
 function isSideBySide(r, p, x) {
@@ -28368,19 +28926,18 @@ var branchEls = (lines, at, p, x) => lines.map((buttons, n) => {
 });
 function loneBranchEl({ els, above, trunkTop, isLast, color }, x) {
   const arm = armEl(x, color);
-  return h_flex14().relative().min_w(0).pt(above).child(h_flex14().relative().min_w(0).pl(x.controls).children(els).children(isLast ? [arm, trunkEl(x, color, 0, "50%")] : [arm])).child(trunkEl(x, color, trunkTop, isLast ? above - trunkTop : null));
+  return h_flex18().relative().min_w(0).pt(above).child(h_flex18().relative().min_w(0).pl(x.controls).children(els).children(isLast ? [arm, trunkEl(x, color, 0, "50%")] : [arm])).child(trunkEl(x, color, trunkTop, isLast ? above - trunkTop : null));
 }
 function sharedBranchEl({ els, above, trunkTop, isLast, color }, x) {
   const middle = above + BUTTON_H / 2;
-  return h_flex14().relative().flex_wrap().gap(CONTROL_GAP).pt(above).pl(x.controls).children(els).child(armEl(x, color, middle)).child(trunkEl(x, color, trunkTop, isLast ? middle - trunkTop : null));
+  return h_flex18().relative().flex_wrap().gap(CONTROL_GAP).pt(above).pl(x.controls).children(els).child(armEl(x, color, middle)).child(trunkEl(x, color, trunkTop, isLast ? middle - trunkTop : null));
 }
 var fieldBranchEl = (el, { above, trunkTop, color }, x) => {
   const middle = above + BUTTON_H / 2;
-  return div31().relative().pt(above).child(el).child(armEl(x, color, middle)).child(trunkEl(x, color, trunkTop, middle - trunkTop));
+  return div34().relative().pt(above).child(el).child(armEl(x, color, middle)).child(trunkEl(x, color, trunkTop, middle - trunkTop));
 };
-function controlBranchEls(actions, at, p, x, isInert) {
+function controlBranchEls(lines, at, p, x, isInert) {
   const { endGap, ...top } = at;
-  const lines = branchLines(actions, p, x);
   const isTextAtEnd = lines.at(-1)?.every((b) => b.emphasis === "quiet") ?? false;
   const spaceUnder = isTextAtEnd && endGap > 0 ? endGap - CONTROL_GAP : endGap;
   const between = partPt("buttons", "buttons");
@@ -28388,171 +28945,16 @@ function controlBranchEls(actions, at, p, x, isInert) {
   return branchEls(lines, place, p, x).map((el, n) => n === lines.length - 1 ? el.mb(spaceUnder) : el);
 }
 
-// src/paint-body-line.ts
-import { h_flex as h_flex17 } from "gpui-base";
-
-// src/paint-text.ts
-import { div as div33 } from "gpui-kit";
-import { h_flex as h_flex16 } from "gpui-base";
-
-// src/paint-parted.ts
-import { div as div32 } from "gpui-kit";
-import { h_flex as h_flex15 } from "gpui-base";
-var SEP_W = 9.5;
-function partedEl(parts, dotColor) {
-  const slot = (n) => h_flex15().flex_none().w(SEP_W).justify_center().text_color(dotColor).when(n > 0, (e) => e.child("·"));
-  const items = parts.map((part, n) => h_flex15().items_start().min_w(0).max_w_full().child(slot(n)).child(div32().min_w(0).child(part)));
-  return div32().overflow_hidden().min_w(0).child(h_flex15().flex_wrap().items_start().ml(-SEP_W).children(items));
-}
-
-// src/paint-text.ts
-var wordEls = (text, color) => text.split(" ").filter((word) => word).map((word) => statusPartEl(`${word}${NO_BREAK_SPACE2}`).text_color(color));
-var CODE_FILL_SHARE = 0.12;
-function pieceEl(s, style) {
-  let piece = div33().min_w(0).max_w_full().child(s.text);
-  if (s.isLinkAddress)
-    piece = piece.text_color(style.mutedColor);
-  if (s.bold)
-    piece = piece.font_semibold();
-  if (s.italic)
-    piece = piece.italic();
-  if (s.strike)
-    piece = piece.line_through();
-  if (s.link)
-    piece = piece.underline();
-  if (!s.code)
-    return piece;
-  if (style.mono)
-    piece = piece.font_family(style.mono);
-  return piece.bg(style.codeFill).rounded(3).px(2);
-}
-function styledWordEl(parts, style) {
-  const els = parts.map((part) => typeof part === "string" ? part : pieceEl(part, style));
-  const [only] = els;
-  return only && els.length === 1 ? only : h_flex16().min_w(0).max_w_full().items_baseline().children(els);
-}
-function styledTextEl(words, color, mono, t) {
-  const style = { mutedColor: t.muted, codeFill: tint(color, CODE_FILL_SHARE), mono };
-  return h_flex16().flex_wrap().whitespace_normal().text_color(color).children(words.map((word) => typeof word === "string" ? word : styledWordEl(word, style)));
-}
-var partedTextEl = (text, color, indent, t) => text.includes(DOT) ? div33().pl(indent).pt(INSIDE_GAP).child(partedEl(text.split(DOT).map((part) => statusPartEl(part).text_color(color)), t.muted)) : lineEl(text, color, indent);
-var labelMarkEl = (mark, color) => lineEl(mark, color, 0).flex_none().w(RESPONSE_LEAD_PT);
-function resultEl(text, color, indent, t, mark = "") {
-  const words = responseWords(text);
-  const el = partedTextEl(words ?? text, color, 0, t);
-  if (words === null && mark === "")
-    return el.pl(indent);
-  return h_flex16().items_start().min_w(0).pl(indent).children(mark === "" ? [] : [labelMarkEl(mark, color)]).children(words === null ? [] : [responseArrowEl(color)]).child(div33().flex_1().min_w(0).child(el));
-}
-function feedbackEl(id, f, p) {
-  const { t } = p;
-  const color = resultTintOf(id, f, p) ?? colorOf(t, f.tone);
-  const isUnderWay = f.tone === "muted" && !isDoneResult(f.source ?? null);
-  const cut = f.aged?.lead.length ?? f.text.length;
-  if (isUnderWay || cut >= f.text.length)
-    return resultEl(f.text, color, 0, t).pt(CONTROL_GAP);
-  const lead = f.text.slice(0, cut);
-  const sent = responseWords(lead);
-  const line = h_flex16().flex_wrap().children([...wordEls(sent ?? lead, color), ...wordEls(f.text.slice(cut), faintOf(t))]);
-  if (sent === null)
-    return line.pt(CONTROL_GAP);
-  return h_flex16().items_start().pt(CONTROL_GAP).child(responseArrowEl(color)).child(line.flex_1().min_w(0));
-}
-
-// src/paint-body-line.ts
-var bodyLineEl = (l, above, p, x, isSelected) => {
-  const { t } = p;
-  const textColor = l.color ?? bodyTextColor(t, l, isSelected ? selectedFillOf(t) : t.background);
-  const textX = partX(l.part, x) + (l.isOptionNote ? BUTTON_LABEL_X : 0);
-  const isResult = l.part === "result" || l.part === "titleStatus";
-  const line = l.words ? styledTextEl(l.words, textColor, p.mono, t).pl(textX).pt(above) : l.lead ? h_flex17().flex_wrap().pl(textX).pt(above).children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)]) : isResult ? resultEl(l.text, textColor, textX, t, l.labelMark).pt(above) : partedTextEl(l.text, textColor, textX, t).pt(above);
-  return line.relative().children(l.trunk ? [l.trunk] : []);
-};
-
-// src/paint-icon.ts
-import { div as div34, image } from "gpui-kit";
-var LETTER_TEXT = 12;
-var DIM_OPACITY = 0.45;
-var HEX = /^#[0-9a-f]{6}$/i;
-var tileOf = (color, t) => {
-  if (color === null)
-    return null;
-  if (HEX.test(color))
-    return color;
-  return color in t ? t[color] : null;
-};
-var letterEl = ({ letter, color }, t) => {
-  const tile = tileOf(color, t);
-  const isLight = tile !== null && contrastRatio("#ffffff", tile) < contrastRatio("#000000", tile);
-  const ink = tile === null ? t.muted : isLight ? "#000000" : "#ffffff";
-  return div34().size_full().rounded(PROJECT_ICON_RADIUS_PT).bg(tile ?? t.raised).text_color(ink).text_size(LETTER_TEXT).line_height(LINE).font_weight(600).text_center().child(letter);
-};
-function iconEl(r, icon, t) {
-  const drawn = icon.picture === null ? letterEl(icon, t) : image(icon.picture).size_full().rounded(PROJECT_ICON_RADIUS_PT);
-  return div34().id(`icon ${r.id}`).flex_none().w(PROJECT_TEXT_PT).child(div34().id(`icon tile ${r.id}`).size(PROJECT_ICON_PT).tooltip(icon.name).accessibility_label(icon.name).when(r.isDim, (e) => e.opacity(DIM_OPACITY)).children(icon.isReading ? [] : [drawn]));
-}
-
-// src/paint-source-line.ts
-import { div as div35 } from "gpui-kit";
-import { h_flex as h_flex18, v_flex as v_flex17 } from "gpui-base";
-var FIRST_TO_SHRINK = 1e9;
-var cutEl = (text, { shrink, least, most }) => div35().flex_shrink(shrink).min_w(least).when(most !== undefined, (e) => e.max_w(most ?? 0)).truncate().child(text);
-var isCut = ({ shrink, most }) => shrink > 0 || most !== undefined;
-var fromEls = ({ name, origin, nameShare, originShare }) => [
-  ...name ? [cutEl(name, nameShare)] : [],
-  ...origin ? [isCut(originShare) ? cutEl(origin, originShare) : div35().flex_none().child(origin)] : []
-];
-var endingBoxEl = (shares) => h_flex18().flex_shrink(shares.ending.shrink).min_w(shares.ending.least).children(fromEls(shares));
-function openFromLineEl({ lead, ...from }, place, p) {
-  const shares = lineShares(lead, from, { room: place.room }, p.heights);
-  return h_flex18().min_w(0).pl(place.left).pt(place.above).text_color(p.t.muted).children(lead && shares.hasLead ? [cutEl(lead, shares.lead)] : []).child(endingBoxEl(shares));
-}
-var isClosingOn = (m) => Boolean(m?.closing);
-function endingEl(r, shares, swap, m, p) {
-  if (shares === null || !(shares.name || shares.origin))
-    return [];
-  const id = `from ${r.id}`;
-  const el = endingBoxEl(shares).id(id).when(isClosingOn(m), (e) => e.flex_shrink(FIRST_TO_SHRINK).min_w(0).overflow_hidden());
-  if (swap !== null)
-    return [el.opacity(swap.opacity).transition("opacity", { duration: swap.fadeMs, easing: "ease-out" })];
-  const fade = panelFadeOf(r, m, p);
-  return [fade === null ? el : fadeEl(el, id, fade.opacity, fade, p)];
-}
-function sourceLineEl(r, shown, swap, m, p, place, faded) {
-  const { source, opens } = shown;
-  const { left, room, ageRoom, age } = place;
-  const line = h_flex18().id(`source line ${r.id}`).relative().min_w(0).pl(left);
-  if (source === undefined)
-    return age.length > 0 ? line.children(age) : null;
-  const isWrapped = shown.isPlainSource === true;
-  const lines = isWrapped ? sourceLinesOf(shown, source, p.heights) : { above: null, last: source };
-  const isUnmeasured = lines === null;
-  const lastText = lines?.last ?? source;
-  const { from } = m?.closing ?? shown;
-  const shares = from && lines !== null ? lineShares(lastText, from, { room: room - ageRoom, isContinued: lines.above !== null }, p.heights) : null;
-  const isSharing = shares !== null && !isClosingOn(m);
-  const isLastShown = !isSharing || shares.hasLead;
-  const opensSession = opens !== undefined && !isWrapped;
-  const sourceEl = div35().id(`source ${r.id}`).flex_shrink(isSharing ? shares.lead.shrink : 1).min_w(isSharing ? shares.lead.least : 0).when(!isUnmeasured, (e) => e.truncate()).when(isUnmeasured, (e) => e.whitespace_normal()).when(isUnmeasured && !isOpenRow2(r), (e) => e.max_h(HELD_STEP_LINES * LINE_HEIGHT).overflow_hidden()).when(opensSession, (e) => ownPressEl(e, p).hover((s) => s.text_color(p.t.foreground)).active((s) => s.text_color(p.t.foreground)).on_click((e, cx) => {
-    cx.stop_propagation();
-    if (p.takesClick(e, null) && opens !== undefined)
-      p.open(opens, cx);
-  })).child(lastText);
-  const copies = isWrapped ? sourceCopiesOf(shown, source, p.heights) : [];
-  const copyEl = ({ key, text }) => div35().id(`copy ${key}`).absolute().top(0).left(0).right(ageRoom).opacity(0).on_size_change(p.sizeReport(key, true)).child(text);
-  return line.child(v_flex17().flex_1().min_w(0).relative().text_color(p.t.muted).children(copies.map(copyEl)).children(lines?.above ? [faded(div35().id(`source above ${r.id}`).pr(ageRoom).child(lines.above))] : []).child(h_flex18().min_w(0).children(isLastShown ? [faded(sourceEl)] : []).children(endingEl(r, shares, swap, m, p)).children(age)));
-}
-
 // src/paint-warning.ts
-import { div as div37 } from "gpui-kit";
+import { div as div36 } from "gpui-kit";
 
 // src/paint-pr-status.ts
-import { div as div36 } from "gpui-kit";
+import { div as div35 } from "gpui-kit";
 import { h_flex as h_flex19 } from "gpui-base";
 function lineBoxEl(key, height, s, atRest, lineEl, p, name = key) {
   const startsAtOf = (m) => m.startsAt ?? boxOpensAt(p, `fit ${name}`, height, enterDelayMs(height ?? 0));
   const line = s === null ? height === undefined ? atRest : null : s.line;
-  const drawn = (line === null ? null : lineEl(line)) ?? div36();
+  const drawn = (line === null ? null : lineEl(line)) ?? div35();
   const faded = s === null || s.opacity === null ? drawn.id(name) : fadeEl(drawn.id(name), name, s.opacity, { duration: s.fadeMs, startsAt: startsAtOf(s) }, p);
   return springBox(`fit ${name}`, height).child(sizeEl(key, p, faded));
 }
@@ -28602,12 +29004,201 @@ function heldBoxEl(id, name, line, p, lineEl) {
   const key = warningId(id);
   const height = p.heights.get(warningBoxId(id)) ?? 0;
   const isOpen = height >= (p.heights.get(key) ?? 0);
-  const drawn = (line === null ? div37() : lineEl(line)).id(name);
+  const drawn = (line === null ? div36() : lineEl(line)).id(name);
   const faded = fadeEl(drawn, name, 0, { duration: isOpen ? LEAVE_FADE_MS : 0 }, p);
-  return div37().id(`fit ${name}`).flex_none().overflow_hidden().h(height).child(sizeEl(key, p, faded));
+  return div36().id(`fit ${name}`).flex_none().overflow_hidden().h(height).child(sizeEl(key, p, faded));
 }
 var isWarningDrawn = (r, m, p) => r.settled === null && (r.warning !== undefined || Boolean(m?.warning) || (p.heights.get(warningBoxId(r.id)) ?? 0) > 0);
-var rowWarningEl = (box, gap, trunk) => div37().relative().pt(gap).child(box).children(trunk ? [trunk] : []);
+var rowWarningEl = (box, gap, trunk) => div36().relative().pt(gap).child(box).children(trunk ? [trunk] : []);
+
+// src/paint-row-panel.ts
+class PanelParts {
+  rowId;
+  p;
+  parts = [];
+  names = [];
+  constructor(rowId, p) {
+    this.rowId = rowId;
+    this.p = p;
+  }
+  el(name, els, { above, buttons } = NO_BUTTONS) {
+    const twins = this.names.filter((other) => other === name).length;
+    const key = `part ${this.rowId} ${name} ${twins}`;
+    this.names.push(name);
+    this.parts.push({ key, above, buttonIds: buttons.map((b) => b.id) });
+    return v_flex18().id(key).flex_none().on_size_change(this.p.partSize(key)).children(els);
+  }
+  note(pad) {
+    this.p.notePanel({ id: this.rowId, parts: this.parts, pad });
+  }
+}
+var NO_BUTTONS = { above: 0, buttons: [] };
+function bodyEls(from, isSelected, p, x, isInert, titleEnd, warn, hasControls, color, parts) {
+  const sideBySide = isSideBySide(from, p, x) ? from.sideBySide : null;
+  const first = from.body.find((l) => l.optionIds);
+  const shown = sideBySide ? from.body.flatMap((l) => {
+    if (l === first)
+      return [
+        { ...l, part: "answers", optionIds: sideBySide.optionIds },
+        ...sideBySide.recLine ? [
+          {
+            part: "reason",
+            text: sideBySide.recLine,
+            tone: "muted",
+            isOptionNote: true
+          }
+        ] : []
+      ];
+    return l.optionIds || l.isOptionNote ? [] : [l];
+  }) : withDropped(from, from.body);
+  const connectorEnd = hasControls ? shown.length : shown.findLastIndex((l) => l.optionIds);
+  let end = titleEnd;
+  let isWarned = false;
+  const els = shown.map((l, n) => {
+    const name = bodyKey(l);
+    const { optionIds } = l;
+    const isFirstAnswer = !isWarned && optionIds !== undefined;
+    const isOnTrunk = isWarned && n < connectorEnd;
+    const warning = isFirstAnswer ? warn(partPt(end, l.part), partPt("status", l.part), true) : null;
+    const above = warning ? 0 : partPt(end, l.part);
+    const trunkTop = isFirstAnswer && !warning ? OPEN_TRUNK_TOP_PT : 0;
+    isWarned ||= isFirstAnswer;
+    end = l.part;
+    if (l.from) {
+      const left = partX(l.part, x);
+      return [parts.el(name, [openFromLineEl(l.from, { above, left, room: contentWidth(from, p) - left }, p)])];
+    }
+    if (!optionIds) {
+      const trunk = isOnTrunk ? trunkEl(x, color, 0, null) : null;
+      return [parts.el(name, [bodyLineEl({ ...l, trunk }, above, p, x, isSelected)])];
+    }
+    const buttons = from.buttons.filter((b) => optionIds.includes(b.id));
+    const lines = from.connector === "results" ? branchLines(buttons, p, x) : [buttons];
+    const place = {
+      above,
+      between: partPt("answers", "answers"),
+      trunkTop,
+      isEnd: n === connectorEnd,
+      color,
+      isInert,
+      reach: l.part === "answer" ? ANSWER_REACH_PT : CONTROL_REACH_PT
+    };
+    return [
+      ...warning ? [parts.el("warning", [warning])] : [],
+      ...branchEls(lines, place, p, x).map((el, line) => parts.el(name, [el], { above: line === 0 ? above : place.between, buttons: lines[line] ?? [] }))
+    ];
+  });
+  return { els: addedLinesEls(from, shown, els, p, isInert), end, isWarned };
+}
+function replyField(row, p, isInert) {
+  const { field } = row;
+  const pending = row.feedback?.pendingReply;
+  if (!field || !pending || p.input(field.rowId, isInert)?.value().trim() !== pending)
+    return field;
+  const buttons = field.buttons.map((b) => b.does.is === "send" ? { ...b, isOut: true } : b);
+  return { ...field, buttons };
+}
+function panelEl(r, shown, m, p, columns, isLeaving, titleEnd) {
+  const from = m?.closing ?? shown;
+  const x = { ...columns, connector: from.connector ?? null };
+  const isConnected = x.connector !== null;
+  const color = connectorColor(p.t, r.isSelected);
+  const controlsTrunkTop = from.body.some((l) => l.optionIds) ? 0 : OPEN_TRUNK_TOP_PT;
+  const isInert = isLeaving || from !== r;
+  const actions = from.buttons.filter((b) => !b.isOption && b !== undoOf(from));
+  const warn = (gap, gapBelow, isOverAnswers) => {
+    if (!isWarningDrawn(from, m, p))
+      return null;
+    const line = (text) => bodyLineEl({ part: "status", text, tone: "error" }, 0, p, x, r.isSelected).pb(gapBelow);
+    const box = warningBoxEl(r.id, from.warning ?? null, p, line, from !== r);
+    return rowWarningEl(box, gap, isOverAnswers ? trunkEl(x, color, OPEN_TRUNK_TOP_PT, null) : null);
+  };
+  const hasControls = actions.length > 0 || from.field !== null;
+  const parts = new PanelParts(r.id, p);
+  const body = bodyEls(from, r.isSelected, p, x, isInert, titleEnd, warn, hasControls, color, parts);
+  const end = from.field ? "field" : actions.length > 0 ? "buttons" : body.end;
+  const next = from.field ? "field" : "buttons";
+  const warning = !body.isWarned && end !== body.end ? warn(partPt(body.end, next), partPt("status", next), false) : null;
+  const gapOf = (part) => warning ? 0 : partPt(body.end, part);
+  const under = underEls2(r, from, m, p, x, end);
+  const controlsKey = `row controls ${r.id}`;
+  const opening = controlsOpening(controlsKey, m?.field ?? null, p, isInert, under.length > 0);
+  const firstControl = actions.length ? "buttons" : "field";
+  const innerGap = (part) => under.length && part === firstControl ? 0 : gapOf(part);
+  const placeOf = (part) => ({
+    above: innerGap(part),
+    trunkTop: under.length ? 0 : controlsTrunkTop,
+    color
+  });
+  const field = replyField(from, p, isInert);
+  const endGap = under.length === 0 ? LINE_LEADING_PT : undefined;
+  const actionsEndGap = from.field ? undefined : endGap;
+  const isInOneBox = under.length > 0;
+  const controlEl = (el, buttons, above) => isInOneBox ? el : parts.el("controls", [el], { above, buttons });
+  const lines = isConnected ? branchLines(actions, p, x) : [actions];
+  const buttonLines = () => (isConnected ? controlBranchEls(lines, { ...placeOf("buttons"), endGap: actionsEndGap ?? 0 }, p, x, isInert) : [
+    buttonsEl(actions, p, partX("buttons", x), isInert, innerGap("buttons"), undefined, contentWidth(r, p), actionsEndGap)
+  ]).map((el, line) => controlEl(el, lines[line] ?? [], line === 0 ? innerGap("buttons") : partPt("buttons", "buttons")));
+  const fieldLines = (f) => {
+    const el = fieldEl(f, p, partX("field", x), isInert, opening, r.id, BOX_RADIUS);
+    return (isConnected ? fieldBranchEl(el, placeOf("field"), x) : el.pt(innerGap("field"))).mb(endGap ?? 0);
+  };
+  const warningEls = warning ? [parts.el("warning", [warning])] : [];
+  const controls = [
+    ...actions.length > 0 ? buttonLines() : [],
+    ...field ? [controlEl(fieldLines(field), [], 0)] : []
+  ];
+  const controlsInOneBox = () => div37().relative().pt(gapOf(firstControl)).children(isConnected ? [trunkEl(x, color, controlsTrunkTop, gapOf(firstControl) - controlsTrunkTop)] : []).child(fitEl(controlsKey, p, v_flex18().py(CONTROL_REACH_PT).children(controls)).my(-CONTROL_REACH_PT));
+  const controlEls = isInOneBox && controls.length > 0 ? [parts.el("controls", [controlsInOneBox()], { above: gapOf(firstControl), buttons: actions })] : controls;
+  const underPart = isInOneBox ? [parts.el("under", under)] : [];
+  const els = [...body.els, ...warningEls, ...controlEls, ...underPart];
+  if (els.length === 0)
+    return [];
+  if (isOpenRow2(r) && !isInert)
+    parts.note(padOf(r));
+  const key = panelId(r.id);
+  return [panelFadeEl(r, m, p, v_flex18().id(key).on_size_change(p.sizeReport(key)).children(els))];
+}
+function underEls2(r, from, m, p, x, above) {
+  const line = isStatusUnder(from) ? from.feedback : null;
+  const isLeftForm = from !== r;
+  const leaving = line && { line, opacity: 0, fadeMs: LEAVE_FADE_MS, startsAt: p.now };
+  const atRest = line && { line, opacity: null, fadeMs: 0, startsAt: p.now };
+  const isWithForm = m?.swap?.from === from && m.swap.isUnderAtRest;
+  const u = isLeftForm ? isWithForm ? atRest : leaving : m ? m.under : atRest;
+  if (!u?.line)
+    return [];
+  const key = underId(r.id);
+  const height = p.heights.get(key);
+  const startsAt = u.startsAt ?? boxOpensAt(p, key, height, enterDelayMs(height ?? 0));
+  const color = resultTintOf(r.id, u.line, p);
+  return [
+    bodyLineEl({ ...u.line, part: "result", color }, partPt(above, "result"), p, x, r.isSelected).id(key).on_size_change(p.sizeReport(key)).when(u.opacity !== null, (e) => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p))
+  ];
+}
+
+// src/paint-icon.ts
+import { div as div38, image } from "gpui-kit";
+var LETTER_TEXT = 12;
+var DIM_OPACITY = 0.45;
+var HEX = /^#[0-9a-f]{6}$/i;
+var tileOf = (color, t) => {
+  if (color === null)
+    return null;
+  if (HEX.test(color))
+    return color;
+  return color in t ? t[color] : null;
+};
+var letterEl = ({ letter, color }, t) => {
+  const tile = tileOf(color, t);
+  const isLight = tile !== null && contrastRatio("#ffffff", tile) < contrastRatio("#000000", tile);
+  const ink = tile === null ? t.muted : isLight ? "#000000" : "#ffffff";
+  return div38().size_full().rounded(PROJECT_ICON_RADIUS_PT).bg(tile ?? t.raised).text_color(ink).text_size(LETTER_TEXT).line_height(LINE).font_weight(600).text_center().child(letter);
+};
+function iconEl(r, icon, t) {
+  const drawn = icon.picture === null ? letterEl(icon, t) : image(icon.picture).size_full().rounded(PROJECT_ICON_RADIUS_PT);
+  return div38().id(`icon ${r.id}`).flex_none().w(PROJECT_TEXT_PT).child(div38().id(`icon tile ${r.id}`).size(PROJECT_ICON_PT).tooltip(icon.name).accessibility_label(icon.name).when(r.isDim, (e) => e.opacity(DIM_OPACITY)).children(icon.isReading ? [] : [drawn]));
+}
 
 // src/paint-row.ts
 function rowEl(r, p) {
@@ -28634,16 +29225,16 @@ function rowEl(r, p) {
   const sourceLine = sourceLineEl(r, shown, swap, m, p, place, (el) => ageSwappedEl(swap, el));
   const { lines, over } = titleLineEls(r, shown, m, p, (l, n, fade = (el) => el) => {
     const above = partPt(n === 0 ? "title" : "titleStatus", "titleStatus");
-    const el = div38().child(fade(bodyLineEl({ ...l, part: "titleStatus" }, above, p, x, r.isSelected)));
+    const el = div39().child(fade(bodyLineEl({ ...l, part: "titleStatus" }, above, p, x, r.isSelected)));
     return l.isHidden ? el.opacity(0) : el;
   }, (el) => panelFadeEl(r, m, p, el));
   const titleOrSource = shown.source !== undefined && shown.isPlainSource ? "holdsUp" : "title";
   const titleEnd = lines.length > 0 ? "titleStatus" : titleOrSource;
-  return v_flex18().id(`row ${r.id}`).ml(fill.left).mr(fill.right).pl(p.edge - fill.left + r.depth * rowStep(r, p)).pr(p.edge - fill.right).py(padOf(r)).rounded(fill.radius).when(isPressable && !isOpen && r.icon !== undefined, (e) => e.accessibility_label(r.icon?.label ?? "")).when(isPressable, (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(hoverFillOf(t)))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, selectedFillOf(t)) : pressedFillOf(t))).on_click((e, cx) => {
+  return v_flex19().id(`row ${r.id}`).ml(fill.left).mr(fill.right).pl(p.edge - fill.left + r.depth * rowStep(r, p)).pr(p.edge - fill.right).py(padOf(r)).rounded(fill.radius).when(isPressable && !isOpen && r.icon !== undefined, (e) => e.accessibility_label(r.icon?.label ?? "")).when(isPressable, (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(hoverFillOf(t)))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, selectedFillOf(t)) : pressedFillOf(t))).on_click((e, cx) => {
     const isFold = isOpen || r.isCollapsed === true;
     if (p.takesClick(e, r.id))
       p.turnRow(r.id, { isOpen, isAll: isFold && e.modifiers.alt }, cx);
-  })).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex18().children(sourceLine ? [sourceLine] : []).child(v_flex18().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines.slice(0, 1)).children(undoLineEls(shown, m, p, x, isInert || shown !== r)).children(lines.slice(1)).children(over).children(panelEl(r, shown, m, p, x, isInert, titleEnd)))));
+  })).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex19().children(sourceLine ? [sourceLine] : []).child(v_flex19().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines.slice(0, 1)).children(undoLineEls(shown, m, p, x, isInert || shown !== r)).children(lines.slice(1)).children(over).children(panelEl(r, shown, m, p, x, isInert, titleEnd)))));
 }
 var titleBoxEl = (r, text) => h_flex20().id(`title text ${r.id}`).flex_1().min_w(0).items_start().child(text);
 var widestWordEl = (r, p) => widthCopyEl(`widest word ${r.id}`, widestWordKey(r.id), r.title.split(/\s+/).join(`
@@ -28668,148 +29259,15 @@ function ageEls(r, shown, swap, p, besideRoom) {
   if (shown.age === null || isAgeHidden && isUnderTitle)
     return [];
   const followsSource = isUnderTitle && shown.source !== undefined;
-  const text = div38().id(`age ${r.id}`).flex_none().text_color(p.t.muted).child(followsSource ? `${DOT}${shown.age}` : shown.age);
+  const text = div39().id(`age ${r.id}`).flex_none().text_color(p.t.muted).child(followsSource ? `${DOT}${shown.age}` : shown.age);
   const el = isUnderTitle ? text : text.ml(INSET).min_w(besideRoom).text_right();
   return [isAgeHidden ? el.opacity(0) : ageSwappedEl(swap, el)];
 }
-function bodyEls(from, isSelected, p, x, isInert, titleEnd, warn, hasControls, color) {
-  const sideBySide = isSideBySide(from, p, x) ? from.sideBySide : null;
-  const first = from.body.find((l) => l.optionIds);
-  const shown = sideBySide ? from.body.flatMap((l) => {
-    if (l === first)
-      return [
-        { ...l, part: "answers", optionIds: sideBySide.optionIds },
-        ...sideBySide.recLine ? [
-          {
-            part: "reason",
-            text: sideBySide.recLine,
-            tone: "muted",
-            isOptionNote: true
-          }
-        ] : []
-      ];
-    return l.optionIds || l.isOptionNote ? [] : [l];
-  }) : withDropped(from, from.body);
-  const connectorEnd = hasControls ? shown.length : shown.findLastIndex((l) => l.optionIds);
-  let end = titleEnd;
-  let isWarned = false;
-  const els = shown.map((l, n) => {
-    const { optionIds } = l;
-    const isFirstAnswer = !isWarned && optionIds !== undefined;
-    const isOnTrunk = isWarned && n < connectorEnd;
-    const warning = isFirstAnswer ? warn(partPt(end, l.part), partPt("status", l.part), true) : null;
-    const above = warning ? 0 : partPt(end, l.part);
-    const trunkTop = isFirstAnswer && !warning ? OPEN_TRUNK_TOP_PT : 0;
-    isWarned ||= isFirstAnswer;
-    end = l.part;
-    if (l.from) {
-      const left = partX(l.part, x);
-      return [openFromLineEl(l.from, { above, left, room: contentWidth(from, p) - left }, p)];
-    }
-    if (!optionIds) {
-      const trunk = isOnTrunk ? trunkEl(x, color, 0, null) : null;
-      return [bodyLineEl({ ...l, trunk }, above, p, x, isSelected)];
-    }
-    const buttons = from.buttons.filter((b) => optionIds.includes(b.id));
-    const lines = from.connector === "results" ? branchLines(buttons, p, x) : [buttons];
-    const place = {
-      above,
-      between: partPt("answers", "answers"),
-      trunkTop,
-      isEnd: n === connectorEnd,
-      color,
-      isInert,
-      reach: l.part === "answer" ? ANSWER_REACH_PT : CONTROL_REACH_PT
-    };
-    return [...warning ? [warning] : [], ...branchEls(lines, place, p, x)];
-  });
-  return { els: addedLinesEls(from, shown, els, p, isInert), end, isWarned };
-}
 var swapFadeEl = (swap, el) => swap ? el.opacity(swap.opacity).transition("opacity", { duration: swap.fadeMs, easing: "ease-out" }) : el;
-function replyField(row, p, isInert) {
-  const { field } = row;
-  const pending = row.feedback?.pendingReply;
-  if (!field || !pending || p.input(field.rowId, isInert)?.value().trim() !== pending)
-    return field;
-  const buttons = field.buttons.map((b) => b.does.is === "send" ? { ...b, isOut: true } : b);
-  return { ...field, buttons };
-}
-function panelEl(r, shown, m, p, columns, isLeaving, titleEnd) {
-  const from = m?.closing ?? shown;
-  const x = { ...columns, connector: from.connector ?? null };
-  const isConnected = x.connector !== null;
-  const color = connectorColor(p.t, r.isSelected);
-  const controlsTrunkTop = from.body.some((l) => l.optionIds) ? 0 : OPEN_TRUNK_TOP_PT;
-  const isInert = isLeaving || from !== r;
-  const actions = from.buttons.filter((b) => !b.isOption && b !== undoOf(from));
-  const warn = (gap, gapBelow, isOverAnswers) => {
-    if (!isWarningDrawn(from, m, p))
-      return null;
-    const line = (text) => bodyLineEl({ part: "status", text, tone: "error" }, 0, p, x, r.isSelected).pb(gapBelow);
-    const box = warningBoxEl(r.id, from.warning ?? null, p, line, from !== r);
-    return rowWarningEl(box, gap, isOverAnswers ? trunkEl(x, color, OPEN_TRUNK_TOP_PT, null) : null);
-  };
-  const hasControls = actions.length > 0 || from.field !== null;
-  const body = bodyEls(from, r.isSelected, p, x, isInert, titleEnd, warn, hasControls, color);
-  const end = from.field ? "field" : actions.length > 0 ? "buttons" : body.end;
-  const next = from.field ? "field" : "buttons";
-  const warning = !body.isWarned && end !== body.end ? warn(partPt(body.end, next), partPt("status", next), false) : null;
-  const gapOf = (part) => warning ? 0 : partPt(body.end, part);
-  const under = underEls2(r, from, m, p, x, end);
-  const controlsKey = `row controls ${r.id}`;
-  const opening = controlsOpening(controlsKey, m?.field ?? null, p, isInert, under.length > 0);
-  const firstControl = actions.length ? "buttons" : "field";
-  const innerGap = (part) => under.length && part === firstControl ? 0 : gapOf(part);
-  const placeOf = (part) => ({
-    above: innerGap(part),
-    trunkTop: under.length ? 0 : controlsTrunkTop,
-    color
-  });
-  const field = replyField(from, p, isInert);
-  const endGap = under.length === 0 ? LINE_LEADING_PT : undefined;
-  const actionsEndGap = from.field ? undefined : endGap;
-  const buttonLines = () => isConnected ? controlBranchEls(actions, { ...placeOf("buttons"), endGap: actionsEndGap ?? 0 }, p, x, isInert) : [
-    buttonsEl(actions, p, partX("buttons", x), isInert, innerGap("buttons"), undefined, contentWidth(r, p), actionsEndGap)
-  ];
-  const fieldLines = (f) => {
-    const el = fieldEl(f, p, partX("field", x), isInert, opening, r.id, BOX_RADIUS);
-    return (isConnected ? fieldBranchEl(el, placeOf("field"), x) : el.pt(innerGap("field"))).mb(endGap ?? 0);
-  };
-  const controls = [...actions.length > 0 ? buttonLines() : [], ...field ? [fieldLines(field)] : []];
-  const parts = [
-    ...body.els,
-    ...warning ? [warning] : [],
-    ...under.length && controls.length ? [
-      div38().relative().pt(gapOf(firstControl)).children(isConnected ? [trunkEl(x, color, controlsTrunkTop, gapOf(firstControl) - controlsTrunkTop)] : []).child(fitEl(controlsKey, p, v_flex18().py(CONTROL_REACH_PT).children(controls)).my(-CONTROL_REACH_PT))
-    ] : controls,
-    ...under
-  ];
-  if (parts.length === 0)
-    return [];
-  const key = panelId(r.id);
-  return [panelFadeEl(r, m, p, v_flex18().id(key).on_size_change(p.sizeReport(key)).children(parts))];
-}
-function underEls2(r, from, m, p, x, above) {
-  const line = isStatusUnder(from) ? from.feedback : null;
-  const isLeftForm = from !== r;
-  const leaving = line && { line, opacity: 0, fadeMs: LEAVE_FADE_MS, startsAt: p.now };
-  const atRest = line && { line, opacity: null, fadeMs: 0, startsAt: p.now };
-  const isWithForm = m?.swap?.from === from && m.swap.isUnderAtRest;
-  const u = isLeftForm ? isWithForm ? atRest : leaving : m ? m.under : atRest;
-  if (!u?.line)
-    return [];
-  const key = underId(r.id);
-  const height = p.heights.get(key);
-  const startsAt = u.startsAt ?? boxOpensAt(p, key, height, enterDelayMs(height ?? 0));
-  const color = resultTintOf(r.id, u.line, p);
-  return [
-    bodyLineEl({ ...u.line, part: "result", color }, partPt(above, "result"), p, x, r.isSelected).id(key).on_size_change(p.sizeReport(key)).when(u.opacity !== null, (e) => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p))
-  ];
-}
 
 // src/paint-choice.ts
-import { div as div39 } from "gpui-kit";
-import { h_flex as h_flex21, v_flex as v_flex19 } from "gpui-base";
+import { div as div40 } from "gpui-kit";
+import { h_flex as h_flex21, v_flex as v_flex20 } from "gpui-base";
 function choiceEl(b, p, isInert) {
   const press = {
     id: b.id,
@@ -28819,7 +29277,7 @@ function choiceEl(b, p, isInert) {
     hotkey: null,
     does: { is: "view", change: b.change }
   };
-  const line = div39().id(`choice press ${b.id}`).flex_1().min_w(0).px(FILL_PAD).mx(-FILL_PAD).py(padOf(b)).rounded(FILL_RADIUS).accessibility_label(b.title).when(!isInert, (e) => e.hover((s) => s.bg(hoverFillOf(p.t))).active((s) => s.bg(pressedFillOf(p.t))).on_click((e, cx) => {
+  const line = div40().id(`choice press ${b.id}`).flex_1().min_w(0).px(FILL_PAD).mx(-FILL_PAD).py(padOf(b)).rounded(FILL_RADIUS).accessibility_label(b.title).when(!isInert, (e) => e.hover((s) => s.bg(hoverFillOf(p.t))).active((s) => s.bg(pressedFillOf(p.t))).on_click((e, cx) => {
     if (p.takesClick(e, foldOf(press.does)))
       p.press(press, cx, e.modifiers.alt);
   })).child(titleEl(b, p, h_flex21().child(titleTextEl(b, p, p.t.foreground))));
@@ -28829,27 +29287,27 @@ function choiceReasonEl(b, p, isInert) {
   const key = `${b.id} field`;
   const height = p.heights.get(key) ?? 0;
   const opening = { isOpen: height > 0, startsAt: boxOpensAt(p, key, height, enterDelayMs(height)) };
-  const field = b.field ? div39().w_full().pt(CONTROL_GAP).child(fieldEl(b.field, p, 0, isInert, opening, b.id)) : div39();
+  const field = b.field ? div40().w_full().pt(CONTROL_GAP).child(fieldEl(b.field, p, 0, isInert, opening, b.id)) : div40();
   const buttons = b.field === null ? b.buttons : [];
-  const text = v_flex19().flex_1().min_w(0).children(b.why === null ? [] : [div39().whitespace_normal().text_color(p.t.muted).child(b.why)]).children(b.feedback ? [feedbackEl(b.id, b.feedback, p)] : []).child(sizeEl(key, p, field).w_full()).children(buttons.length > 0 ? [buttonsEl(buttons, p, 0, isInert, CONTROL_GAP)] : []);
+  const text = v_flex20().flex_1().min_w(0).children(b.why === null ? [] : [div40().whitespace_normal().text_color(p.t.muted).child(b.why)]).children(b.feedback ? [feedbackEl(b.id, b.feedback, p)] : []).child(sizeEl(key, p, field).w_full()).children(buttons.length > 0 ? [buttonsEl(buttons, p, 0, isInert, CONTROL_GAP)] : []);
   return nestedEl(h_flex21(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge)).pl(p.edge).items_start().when(!isInert, (e) => e.on_hover((isOver, cx) => p.overNote(b.id, isOver, cx))).child(text);
 }
 
 // src/paint-result.ts
-import { div as div40, image as image2 } from "gpui-kit";
-import { h_flex as h_flex22, v_flex as v_flex20 } from "gpui-base";
+import { div as div41, image as image2 } from "gpui-kit";
+import { h_flex as h_flex22, v_flex as v_flex21 } from "gpui-base";
 var OUTLINE_PT = 1;
-var cornerButtonEl = ({ buttons: [open] }, p, isInert) => div40().absolute().right(RESULT_BUTTON_INSET_PT - RESULT_BUTTON_RING_PT).bottom(RESULT_BUTTON_INSET_PT - RESULT_BUTTON_RING_PT).p(RESULT_BUTTON_RING_PT).rounded(BUTTON_H / 2 + RESULT_BUTTON_RING_PT).shadow_md().bg(p.t.background).child(buttonEl(open, p, isInert, false, p.t.background));
+var cornerButtonEl = ({ buttons: [open] }, p, isInert) => div41().absolute().right(RESULT_BUTTON_INSET_PT - RESULT_BUTTON_RING_PT).bottom(RESULT_BUTTON_INSET_PT - RESULT_BUTTON_RING_PT).p(RESULT_BUTTON_RING_PT).rounded(BUTTON_H / 2 + RESULT_BUTTON_RING_PT).shadow_md().bg(p.t.background).child(buttonEl(open, p, isInert, false, p.t.background));
 function pictureEl(b, drawn, p, isInert) {
   const { t } = p;
   const [open] = b.buttons;
   const { box, picture } = resultPictureFit(drawn, p.rowTextRoom - 2 * OUTLINE_PT);
   const canPress = !isInert && !open.isOut;
   const fillsBox = picture.width >= box.width && picture.height >= box.height;
-  const art = div40().id(`result art ${drawn.path} ${b.givenAt}`).w(picture.width).h(picture.height).opacity(drawn.copy === null ? 0 : 1).transition("opacity", ENTER_FADE_MS).children(drawn.copy === null ? [] : [
+  const art = div41().id(`result art ${drawn.path} ${b.givenAt}`).w(picture.width).h(picture.height).opacity(drawn.copy === null ? 0 : 1).transition("opacity", ENTER_FADE_MS).children(drawn.copy === null ? [] : [
     image2(drawn.copy).size_full().rounded(fillsBox ? RESULT_PICTURE_RADIUS_PT - OUTLINE_PT : 0)
   ]);
-  return div40().id(`result ${b.id}`).relative().flex_none().w(box.width + 2 * OUTLINE_PT).h(box.height + 2 * OUTLINE_PT).overflow_hidden().rounded(RESULT_PICTURE_RADIUS_PT).border_1().border_color(t.input).bg(t.raised).accessibility_label(open.label).when(canPress, (e) => e.hover((s) => s.border_color(t.muted)).active((s) => s.border_color(t.foreground)).on_click((e, cx) => {
+  return div41().id(`result ${b.id}`).relative().flex_none().w(box.width + 2 * OUTLINE_PT).h(box.height + 2 * OUTLINE_PT).overflow_hidden().rounded(RESULT_PICTURE_RADIUS_PT).border_1().border_color(t.input).bg(t.raised).accessibility_label(open.label).when(canPress, (e) => e.hover((s) => s.border_color(t.muted)).active((s) => s.border_color(t.foreground)).on_click((e, cx) => {
     if (p.takesClick(e, null))
       p.press(open, cx, e.modifiers.alt);
   })).child(h_flex22().size_full().items_center().justify_center().child(art)).child(cornerButtonEl(b, p, isInert));
@@ -28857,35 +29315,35 @@ function pictureEl(b, drawn, p, isInert) {
 function resultEl2(b, p, isInert) {
   const { note, picture } = b;
   const shown = picture === null ? h_flex22().child(buttonEl(b.buttons[0], p, isInert)) : h_flex22().child(pictureEl(b, picture, p, isInert));
-  return nestedEl(v_flex20(), `indent ${b.id}`, 0, p, lineInsetOf(false)).pl(p.edge).child(shown).children(note === null ? [] : [lineEl(note.text, colorOf(p.t, note.tone), 0).pt(CONTROL_GAP)]);
+  return nestedEl(v_flex21(), `indent ${b.id}`, 0, p, lineInsetOf(false)).pl(p.edge).child(shown).children(note === null ? [] : [lineEl(note.text, colorOf(p.t, note.tone), 0).pt(CONTROL_GAP)]);
 }
 
 // src/paint-since.ts
-import { div as div41 } from "gpui-kit";
-import { h_flex as h_flex23, v_flex as v_flex21 } from "gpui-base";
-var sentenceEl = ({ mark, text }, t) => h_flex23().items_start().child(markEl(mark, t)).child(div41().flex_1().min_w(0).whitespace_normal().child(text));
+import { div as div42 } from "gpui-kit";
+import { h_flex as h_flex23, v_flex as v_flex22 } from "gpui-base";
+var sentenceEl = ({ mark, text }, t) => h_flex23().items_start().child(markEl(mark, t)).child(div42().flex_1().min_w(0).whitespace_normal().child(text));
 function sinceEl(b, p, isInert) {
   const { t } = p;
   const { partEl } = partsOf4("since", b.id, null, p);
   const { toggle } = b;
   const inset = lineInsetOf(!b.isAtText);
   const canPress = toggle !== null && !isInert;
-  const titleText = div41().min_w(0).whitespace_normal().child(b.title);
+  const titleText = div42().min_w(0).whitespace_normal().child(b.title);
   const titleLine = h_flex23().items_start().child(partEl("name", toggle === null ? titleText.text_color(t.muted) : titleText.font_semibold())).children(toggle === null ? [] : [foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert })]);
-  const title = div41().id(`since ${b.id}`).px(p.edge).py(LIST_GAP).rounded(FILL_RADIUS).accessibility_label(b.title).when(canPress, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => {
+  const title = div42().id(`since ${b.id}`).px(p.edge).py(LIST_GAP).rounded(FILL_RADIUS).accessibility_label(b.title).when(canPress, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => {
     if (toggle !== null && p.takesClick(e, foldOf(toggle.does)))
       p.press(toggle, cx, e.modifiers.alt);
   })).child(slidEl(titleLine, `indent ${b.id} title`, inset, p));
-  const sentences = v_flex21().gap(SMALL_GAP).children(b.sentences.map((x) => sentenceEl(x, t))).children(b.later === null ? [] : [div41().text_color(t.muted).child(b.later)]);
-  return v_flex21().id(`since-note ${b.id}`).when(!isInert, (e) => e.on_hover((isOver, cx) => p.overNote(b.id, isOver, cx))).child(title).child(partEl("under", div41().when(b.sentences.length > 0, (e) => e.px(p.edge).pb(LIST_GAP).child(slidEl(sentences, `indent ${b.id} text`, inset, p)))));
+  const sentences = v_flex22().gap(SMALL_GAP).children(b.sentences.map((x) => sentenceEl(x, t))).children(b.later === null ? [] : [div42().text_color(t.muted).child(b.later)]);
+  return v_flex22().id(`since-note ${b.id}`).when(!isInert, (e) => e.on_hover((isOver, cx) => p.overNote(b.id, isOver, cx))).child(title).child(partEl("under", div42().when(b.sentences.length > 0, (e) => e.px(p.edge).pb(LIST_GAP).child(slidEl(sentences, `indent ${b.id} text`, inset, p)))));
 }
 
 // src/paint-blocks.ts
 function prEl(b, p, isInert) {
   const { t } = p;
-  const title = h_flex24().items_start().child(div42().flex_1().min_w(0).font_semibold().whitespace_normal().child(b.title)).when(!p.isNarrow, (e) => e.child(div42().flex_none().ml(INSET).text_color(t.muted).child(b.number)));
+  const title = h_flex24().items_start().child(div43().flex_1().min_w(0).font_semibold().whitespace_normal().child(b.title)).when(!p.isNarrow, (e) => e.child(div43().flex_none().ml(INSET).text_color(t.muted).child(b.number)));
   const statusParts = (l) => [
-    ...p.isNarrow ? [div42().flex_none().text_color(t.muted).child(b.number)] : [],
+    ...p.isNarrow ? [div43().flex_none().text_color(t.muted).child(b.number)] : [],
     ...l.status ? [statusPartEl(l.status.text).text_color(colorOf(t, l.status.tone))] : [],
     ...l.unlisted.map((u) => statusPartEl(u).text_color(t.muted))
   ];
@@ -28895,18 +29353,18 @@ function prEl(b, p, isInert) {
     result: (f) => feedbackEl(b.id, f, p)
   });
   const warning = warningBoxEl(b.id, b.warning, p, (text) => lineEl(text, colorOf(t, "error"), 0).pt(CONTROL_GAP));
-  return v_flex22().pl(p.edge).pr(p.edge).child(sizeEl(prHeadId(b.id), p, title)).child(prStatusEl(b, p, (l) => div42().pt(INSIDE_GAP).child(partedEl(statusParts(l), t.muted)))).children([...tail.slice(0, 1), warning, ...tail.slice(1)]);
+  return v_flex23().pl(p.edge).pr(p.edge).child(sizeEl(prHeadId(b.id), p, title)).child(prStatusEl(b, p, (l) => div43().pt(INSIDE_GAP).child(partedEl(statusParts(l), t.muted)))).children([...tail.slice(0, 1), warning, ...tail.slice(1)]);
 }
 function textLineEl(b, p, isInert) {
   const { t } = p;
-  return v_flex22().pl(p.edge).pr(p.edge).child(warningBoxEl(b.id, b.warning ?? null, p, (text) => lineEl(text, colorOf(t, "error"), 0).pb(LIST_GAP))).child(h_flex24().gap(CONTROL_GAP).items_center().when(b.areButtonsFirst !== true, (e) => e.child(div42().flex_1().min_w(0).whitespace_normal().child(b.text ?? ""))).when(b.buttons.length > 0, (e) => e.child(h_flex24().flex_none().gap(CONTROL_GAP).children(lineEndButtonEls(b.buttons, p, isInert, FILL_PAD))))).when(b.under !== null, (e) => e.child(lineEl(b.under ?? "", t.muted, 0))).when(b.feedback !== null, (e) => e.child(feedbackEl(b.id, b.feedback, p)));
+  return v_flex23().pl(p.edge).pr(p.edge).child(warningBoxEl(b.id, b.warning ?? null, p, (text) => lineEl(text, colorOf(t, "error"), 0).pb(LIST_GAP))).child(h_flex24().gap(CONTROL_GAP).items_center().when(b.areButtonsFirst !== true, (e) => e.child(div43().flex_1().min_w(0).whitespace_normal().child(b.text ?? ""))).when(b.buttons.length > 0, (e) => e.child(h_flex24().flex_none().gap(CONTROL_GAP).children(lineEndButtonEls(b.buttons, p, isInert, FILL_PAD))))).when(b.under !== null, (e) => e.child(lineEl(b.under ?? "", t.muted, 0))).when(b.feedback !== null, (e) => e.child(feedbackEl(b.id, b.feedback, p)));
 }
 function countEls(b, left, p) {
   const fade = countFade(b.count, left, p.now);
   if (fade === null)
     return [];
   const name = `count ${b.id}`;
-  const el = div42().id(name).pl(SMALL_GAP).text_color(p.t.muted).child(`${fade.count}`);
+  const el = div43().id(name).pl(SMALL_GAP).text_color(p.t.muted).child(`${fade.count}`);
   return [fadeEl(el, name, fade.opacity, fade, p)];
 }
 function headingEl(b, p, isInert) {
@@ -28914,9 +29372,9 @@ function headingEl(b, p, isInert) {
     return labelEl2(b, p, isInert);
   const { t } = p;
   if (b.aside !== undefined)
-    return h_flex24().flex_wrap().justify_between().gap_x(INSET).pl(p.edge).pr(p.edge).child(div42().flex_none().font_semibold().child(b.text)).child(div42().flex_none().font_family(p.mono).text_color(t.muted).child(b.aside));
+    return h_flex24().flex_wrap().justify_between().gap_x(INSET).pl(p.edge).pr(p.edge).child(div43().flex_none().font_semibold().child(b.text)).child(div43().flex_none().font_family(p.mono).text_color(t.muted).child(b.aside));
   const buttons = h_flex24().flex_none().gap(CONTROL_GAP).items_center().children(lineEndButtonEls(b.buttons, p, isInert, FILL_PAD));
-  return h_flex24().pl(p.edge).pr(p.edge).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).child(div42().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div42().flex_1()).when(b.result !== undefined, (e) => e.child(div42().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div42().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
+  return h_flex24().pl(p.edge).pr(p.edge).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).child(div43().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div43().flex_1()).when(b.result !== undefined, (e) => e.child(div43().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div43().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
 }
 function namedFoldEl(text, chevron, color) {
   const words = text.split(" ").filter((word) => word);
@@ -28984,15 +29442,15 @@ function blockEl(b, p) {
     const height = p.heights.get(b.id);
     const startsAt = (p.boxes.at(contentBoxId(b.id, m)) ?? p.now) + enterDelayMs(height ?? 0);
     const opening = isShownAsOpening ? { isOpen: m.box === "open" && height !== undefined, startsAt } : keepsButtonsFade;
-    return nestedEl(div42(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge)).pl(p.edge).child(fieldEl(b.field, p, 0, isLeaving, opening));
+    return nestedEl(div43(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge)).pl(p.edge).child(fieldEl(b.field, p, 0, isLeaving, opening));
   }
   if (b.kind === "note")
     return noteEl(b, p, (b.buttons ?? []).map((x) => buttonEl(x, p, isLeaving)), b.feedback ? [feedbackEl(b.id, b.feedback, p)] : []);
   if (b.kind === "caption")
-    return div42().pl(p.edge).pr(p.edge).text_color(t.muted).child(b.text);
+    return div43().pl(p.edge).pr(p.edge).text_color(t.muted).child(b.text);
   if (b.kind === "banner")
     return bannerEl(b.banner, p, b.buttons.map((x) => buttonEl(x, p, isInert, false, bannerFillOf(b.banner, t))), b.feedback ? feedbackEl(b.id, b.feedback, p) : null, b.after, b.areButtonsUnder === true);
-  return div42();
+  return div43();
 }
 
 // src/pane-notes.ts
@@ -29199,6 +29657,7 @@ function* workOutPage(host, env, cx, isShort) {
   const fit = fitted?.fit ?? paneFit(look, zoom);
   const screen = isChoosingTab ? READING_SCREEN : fitted?.screen ?? null;
   const inbox = screen?.is === "inbox" ? screen : null;
+  const askedKey = list?.selectedKey ?? null;
   const scoped = shownList ? shownList.list.draw(pages.sessions, shownList.scope, at, now, isShort, sight.isArrangedAgain) : null;
   yield;
   const rows = scoped?.drawn ?? null;
@@ -29233,11 +29692,18 @@ function* workOutPage(host, env, cx, isShort) {
       host.takeKeys(keysCx);
   };
   const eventsBy = (by) => pageEvents(host, drawnOn, place, takeKeys, by);
+  const isLockedNow = (button) => isLocked(next.lock, button, Date.now());
   const paint = {
     t,
     mono,
     ...eventsBy((on, run) => steps.inRow(on, run)),
     takesClick: (e, turns) => steps.clicks.takes(e.click_count, turns),
+    isLocked: isLockedNow,
+    partSize: (key) => (size) => host.scroll?.arrivals.places.measured(key, size.height),
+    boxMoved: () => host.scroll?.holdFollowed(),
+    notePanel: (row) => host.scroll?.arrivals.places.drew(row, zoom),
+    pressBegins: (button) => steps.clickStart.begins(button, isLockedNow(button)),
+    takesPress: (e, button) => steps.clicks.takes(e.click_count, foldOf(button.does)) && steps.clickStart.isOpen(button, e.click_count) && !isLockedNow(button),
     leftKey: pages.stack.leftKey,
     motion: new Map,
     heights: next.heights,
@@ -29304,6 +29770,7 @@ function* workOutPage(host, env, cx, isShort) {
     next.timeLeft = new Map;
     next.tracksOf = "";
     next.blocks = [];
+    next.lock = null;
     next.lastDraw = { ...NO_DRAW, tab: ui.tab };
     status.drew(null, now);
     const refusal = host.notice.draw(() => false, ui.listInput, now);
@@ -29354,6 +29821,7 @@ function* workOutPage(host, env, cx, isShort) {
   yield;
   next.linesAbove = heldAsDrawn(held, lastAbove, moved);
   next.tracks = moved.tracks;
+  next.lock = rowLockOf(last.lock, shown, next.tracks, host.movedAt, now);
   next.tracksOf = tracksOf;
   paint.motion = moved.motion;
   const refusal = host.notice.draw((id) => shown.some((b) => b.id === id), (list?.settled ?? page).ui.listInput, now);
@@ -29369,22 +29837,37 @@ function* workOutPage(host, env, cx, isShort) {
   const { revealed } = page;
   const comesInto = () => isInboxShown && revealed?.tab === ui.tab ? revealed.id : pages.cameFrom(moved.blocks);
   next.unseen.look(isHelpShown ? null : host.scroll?.readAt(pagePlace) ?? null);
-  let { near } = next;
-  let isOnlyInView = isNewPage;
-  if (listScroll) {
-    const heightBeforeRead = (next.listHeight ?? window.viewport_size().height) / zoom;
-    const wrapsAt = `${host.paneWidth} ${zoom}`;
-    paint.wasLeftOut = leftOutOf(near);
-    paint.partsOf = (items) => {
-      const read = listScroll.readAt(pagePlace);
-      const height = read.height > 0 ? read.height : heightBeforeRead;
-      const aim = listScroll.aimIn(pagePlace, paint.selected, rowSteps) ?? (isNewPage ? comesInto() : null);
-      const listView = { place: pagePlace, y: read.y, height, start: EDGE, end: END_SPACE, aim, wrapsAt };
-      const isAgain = near !== next.near;
-      return near.partsOf(items, listView, moved.tracks, isAgain ? Date.now() : now, isOnlyInView);
+  let listParts = null;
+  const { scroll } = host;
+  if (scroll && !isHelpShown) {
+    const opened = {
+      place: pagePlace,
+      selected: paint.selected,
+      answeredId: pages.top.is === "all" ? askedKey : null,
+      movedAt: host.movedAt,
+      isAtOnce: host.reducedMotion.isOn,
+      now
     };
-  } else
+    const pickedList = {
+      scroll,
+      place: pagePlace,
+      heightBeforeRead: (next.listHeight ?? window.viewport_size().height) / zoom,
+      aim: () => scroll.aimIn(pagePlace, paint.selected, rowSteps) ?? (isNewPage ? comesInto() : null),
+      wrapsAt: `${host.paneWidth} ${zoom}`,
+      moved,
+      lastUnseen: last.unseen,
+      now
+    };
+    const near = listScroll ? next.near : null;
+    const parts = new ListParts(pickedList, near, isNewPage, isNewPage ? null : scroll.arrivals.next(opened));
+    listParts = parts;
+    paint.partsOf = (items) => parts.of(items);
+  }
+  if (listScroll)
+    paint.wasLeftOut = leftOutOf(next.near);
+  else
     next.near.forget();
+  const arrivesNext = () => arrivesAt(listParts?.arrival ?? null, now);
   const listInput = (listCx) => {
     steps.acted();
     if (list)
@@ -29401,7 +29884,7 @@ function* workOutPage(host, env, cx, isShort) {
   const spaced = yield* spacedRows(moved.blocks, paint, blockEl);
   const leavesOutRows = isShort && next.near.nextAt !== null;
   const isAtRest = () => {
-    const ownWakes = [held.nextAt, next.tabCounts.nextAt, next.insets.nextAt];
+    const ownWakes = [held.nextAt, next.tabCounts.nextAt, next.insets.nextAt, arrivesNext()];
     return !isShort && nextDrawAt(now, moved, ownWakes) === null && next.fades.isAtRest(Date.now(), Object.values(SCROLL_FADES));
   };
   const isCentred = moved.blocks.some((b) => b.kind === "empty");
@@ -29458,6 +29941,7 @@ function* workOutPage(host, env, cx, isShort) {
         selected,
         rowSteps,
         isMoving: !isAtRest(),
+        arrival: listParts?.arrival ?? null,
         newRows: drawnOn.all?.rows.newRows ?? null
       }, isPickedAgain ? null : comesInto(), isPickedAgain ? [] : startsOver);
       if (isPickedAgain)
@@ -29475,6 +29959,8 @@ function* workOutPage(host, env, cx, isShort) {
         held.nextAt,
         next.tabCounts.nextAt,
         next.insets.nextAt,
+        arrivesNext(),
+        next.lock !== null && next.lock.until > now ? next.lock.until : null,
         scoped?.wakeAt ?? null,
         runRows?.wakeAt ?? null,
         refusal?.wakeAt ?? null
@@ -29482,8 +29968,8 @@ function* workOutPage(host, env, cx, isShort) {
     }
   });
   const pickAgain = function* (last, isHeld) {
-    near = copied(last.near);
-    isOnlyInView = isHeld && near.isScrolledTo(listScroll?.readAt(pagePlace).y ?? 0);
+    const near = copied(last.near);
+    listParts?.again(near, isHeld && near.isScrolledTo(listScroll?.readAt(pagePlace).y ?? 0));
     paint.wasLeftOut = leftOutOf(near);
     const memory = { ...next, near, unseen: copied(next.unseen), slide: pagesAt(last.slide, Date.now()) };
     return pageOf(yield* spaced.pickAgain(memory.unseen), memory);
@@ -29492,7 +29978,7 @@ function* workOutPage(host, env, cx, isShort) {
 }
 
 // src/paint-steps.ts
-import { div as div43 } from "gpui-kit";
+import { div as div44 } from "gpui-kit";
 
 // src/paint-context.ts
 function paneContext(cx, ask, askLater = ask) {
@@ -29726,6 +30212,7 @@ class PaneSteps {
   ends = new RowEnds;
   isInRow = false;
   clicks = new ClickRun;
+  clickStart = new ClickStart;
   constructor(work) {
     this.work = work;
   }
@@ -29858,7 +30345,7 @@ class PaneSteps {
     if (!this.work.isChecking())
       this.setCalls(cx);
     if (latest === null)
-      return div43();
+      return div44();
     const { page, undrawn } = latest;
     const screen = page.screen(page.rows.map((row) => this.viewOf(row.key)));
     if (undrawn.has(PANE)) {
@@ -29916,7 +30403,7 @@ class PaneSteps {
   }
   drawRow(key) {
     const draw = this.latest?.draws.get(key);
-    const el = draw?.() ?? div43();
+    const el = draw?.() ?? div44();
     if (draw)
       this.shows.set(key, draw);
     this.latest?.undrawn.delete(key);
@@ -32057,6 +32544,7 @@ function noticedState(session) {
     return "quiet";
   return read.isNotTakingPresses ? "faulty" : "working";
 }
+var isReached = (session) => noticedState(session) !== "faulty";
 var stepsOf3 = (session, id) => {
   const actions = ownRowOf(session?.pressed?.view ?? session?.view, id)?.actions ?? [];
   const steps = actions.filter((a) => a.press.action === "step" || a.press.action === "previews");
@@ -32077,11 +32565,12 @@ function arrangedPage(o) {
   const projectsOf = (view, order, isOpening) => {
     const asked = o.placing === null ? [] : [o.placing];
     const alwaysShown = new Set([...o.alwaysShown(view), ...asked]);
-    return projectsPage({ ...view, unreadSessions: 0 }, order, { alwaysShown, isMoreShown, isOpening });
+    const pick = (projects) => o.pick(view, projects);
+    return projectsPage({ ...view, unreadSessions: 0 }, order, { alwaysShown, isMoreShown, isOpening, pick });
   };
   const arranged = () => {
     const { live } = o;
-    const { projects, order } = projectsOf(live, o.order, o.isOpening);
+    const { projects, order, pickedId } = projectsOf(live, o.order, o.isOpening);
     const drawnFrom = new Map(live.asks.flatMap((row) => {
       const session = sessions.get(row.sessionKey);
       return session ? [[scopedAskId(row), session]] : [];
@@ -32090,6 +32579,7 @@ function arrangedPage(o) {
     return {
       view: live,
       projects,
+      pickedId,
       order,
       still: { view: live, drawnFrom, banners },
       banners,
@@ -32116,7 +32606,7 @@ function arrangedPage(o) {
     isSame,
     isOut: (id) => out.has(id)
   });
-  const { projects, order } = projectsOf(view, o.order, false);
+  const { projects, order, pickedId } = projectsOf(view, o.order, false);
   if (projects.length === 0)
     return arranged();
   const now = projectsOf(live, order, false).projects;
@@ -32136,6 +32626,7 @@ function arrangedPage(o) {
   return {
     view,
     projects: withLiveMarks(projects, now),
+    pickedId,
     order,
     still: { ...still, view, drawnFrom },
     banners: withEnded(still.banners, liveBanners, (key) => noticedState(lookup(key))),
@@ -32190,6 +32681,26 @@ function alwaysShownRows(view, { typing, pressErrors = new Map, broughtBack, loo
   };
   return new Set([...view.asks.filter(mayBeLost).map(scopedAskId), ...broughtBack ?? [], ...typing ? [typing] : []]);
 }
+var hasStop = (items, id) => items.some((i) => i.stop !== null && i.id === id);
+function rowToOpen(view, projects, o) {
+  const { selectedKey, lookup, shownOrder = [], expandedFolds } = o;
+  const mayBeOnLine = selectedKey !== null && !isScopedRowId(selectedKey);
+  if (mayBeOnLine && hasStop(projectsItems(projects, expandedFolds), selectedKey))
+    return null;
+  const rows = projects.flatMap((p) => p.goals.flatMap((g) => [...g.rows, ...g.more]));
+  const at = rows.findIndex((r) => r.id === selectedKey);
+  const selected = rows[at];
+  if (selected && isOpenRow(selected))
+    return selected.id;
+  const stillAsked = new Set(o.view.asks.map(scopedAskId));
+  const waits = scopedWaits(rows.map((r) => r.id), { ...o, view });
+  const canOpen = (r) => r.is === "agent" || isOpenRow(r) && stillAsked.has(r.id) && isReached(lookup(r.row.sessionKey));
+  const open = new Set(rows.filter(canOpen).map((r) => r.id));
+  const lastPlace = shownOrder.findIndex((place) => place.id === selectedKey);
+  const before = new Set(shownOrder.slice(0, Math.max(0, lastPlace)).map((place) => place.id));
+  const index = selected ? at : rows.filter((r) => before.has(r.id)).length;
+  return nextInRun(waits.map((w) => ({ ...w, isWaiting: open.has(w.id) })), index);
+}
 var NO_WORDS2 = String.fromCharCode(160);
 var readingScreen = (unreadSessions) => ({
   banners: [],
@@ -32221,6 +32732,7 @@ function drawAllScreen(o) {
     placing: o.placing ?? null,
     isMoreShown: (key) => expandedFolds.has(moreFoldId(key)),
     alwaysShown: (view) => alwaysShownRows(view, o),
+    pick: (view, projects) => rowToOpen(view, projects, o),
     bannersOf
   });
   const { view, projects, order, banners, newRows, closed } = page;
@@ -32232,9 +32744,8 @@ function drawAllScreen(o) {
   const items = projectsItems(projects, expandedFolds);
   const hasNothingLine = scopedNothingText(view, PROJECTS_COPY.clear) !== null && !projects.some((p) => p.isOpen);
   const unsentLines = hasNothingLine ? unsentBlocks(live, selectedKey) : [];
-  const isShown = isOnLine(unsentLines, selectedKey) || items.some((i) => i.stop !== null && i.id === selectedKey);
-  const rowIds = items.flatMap((i) => i.stop === "row" ? [i.id] : []);
-  const effectiveSelected = isShown ? selectedKey : firstWaiting(scopedWaits(rowIds, { ...o, view }));
+  const isShown = isOnLine(unsentLines, selectedKey) || hasStop(items, selectedKey);
+  const effectiveSelected = isShown ? selectedKey : page.pickedId;
   const ui = {
     selectedKey: effectiveSelected,
     followedKey: o.followedKey ?? null,
@@ -32441,7 +32952,9 @@ function drawRows(inputs, clock) {
   const rowIds = rowIdsOf(first);
   const workIds = new Set(first.blocks.filter((b) => b.kind === "work").map((b) => b.id));
   const isDrawn = selectedKey !== null && rowIds.includes(selectedKey);
-  const goneKey = selectedKey !== null && !isDrawn && lastRowIds.includes(selectedKey) ? selectedKey : null;
+  const isGone = selectedKey !== null && !isDrawn && lastRowIds.includes(selectedKey);
+  const isRun = scope.kind === "all";
+  const goneKey = isGone && !isRun ? selectedKey : null;
   const keyAfter = (gone) => {
     const { collapsedRows, pressErrors } = inputs;
     const waits = scopedWaits(lastRowIds, { view: first.still?.view ?? view, lookup, collapsedRows, pressErrors });
@@ -32473,7 +32986,7 @@ function drawRows(inputs, clock) {
   const hasPageOrder = (result.under?.page.order ?? []).length > 0;
   const drawn = {
     homes: new Map([...inputs.sessions].map(([key, session]) => [key, session.homeKey])),
-    selectedKey: result.selectedKey ?? (scope.kind === "fleet" ? null : nextKey),
+    selectedKey: result.selectedKey ?? (isGone || !isRun ? null : nextKey),
     heldOwnRow: hasPageOrder && result.selectedKey === null ? inputs.ownRow : null,
     typing: inputs.typing !== null && result.replyTargets.has(inputs.typing) ? inputs.typing : null,
     rowIds: nearRowIds(result),
@@ -33400,11 +33913,11 @@ class PointsOpener {
 }
 
 // src/paint-points-window.ts
-import { div as div49 } from "gpui-kit";
+import { div as div50 } from "gpui-kit";
 
 // src/paint-points-art.ts
-import { div as div44, image as image3 } from "gpui-kit";
-import { v_flex as v_flex23 } from "gpui-base";
+import { div as div45, image as image3 } from "gpui-kit";
+import { v_flex as v_flex24 } from "gpui-base";
 
 // src/point-layers.ts
 var LAYER_FADE_MS = 180;
@@ -33643,40 +34156,40 @@ function inkOver(art, t) {
   return { paper, ink: contrastRatio(LIGHT_INK, paper) >= contrastRatio(DARK_INK, paper) ? LIGHT_INK : DARK_INK };
 }
 function pictureEl2(key, { path, small, size, edge }, { art }) {
-  const room = div44().absolute().left(0).top(BAR_H).w(art.width).h(art.height);
+  const room = div45().absolute().left(0).top(BAR_H).w(art.width).h(art.height);
   if (size === null)
     return room.child(image3(path).absolute().inset_0().size_full());
   const { width, height, isScrolled } = fitIn(size, art);
-  const box = div44().relative().flex_none().w(width).h(height).when(edge !== null, (e) => e.child(image3(small).absolute().left(SMALL_INSET).top(SMALL_INSET).w(width - 2 * SMALL_INSET).h(height - 2 * SMALL_INSET))).child(image3(path).absolute().left(0).top(0).w(width).h(height));
+  const box = div45().relative().flex_none().w(width).h(height).when(edge !== null, (e) => e.child(image3(small).absolute().left(SMALL_INSET).top(SMALL_INSET).w(width - 2 * SMALL_INSET).h(height - 2 * SMALL_INSET))).child(image3(path).absolute().left(0).top(0).w(width).h(height));
   if (isScrolled)
-    return room.child(v_flex23().id(`scroll ${key}`).size_full().overflow_y_scroll().items_center().child(box));
-  return room.child(v_flex23().size_full().items_center().justify_center().child(box));
+    return room.child(v_flex24().id(`scroll ${key}`).size_full().overflow_y_scroll().items_center().child(box));
+  return room.child(v_flex24().size_full().items_center().justify_center().child(box));
 }
 function wordsEl(art, { art: room }, t) {
   const width = room.width * WORDS_WIDTH;
   const sizes = wordSizes(art, { width, height: room.height });
   const { ink } = inkOver(art, t);
-  const lineEl = (text, size, line) => div44().w_full().text_size(size).line_height(`${Math.round(size * line)}px`).whitespace_normal().child(text);
-  return div44().absolute().left(0).top(BAR_H).w(room.width).h(room.height).child(v_flex23().id(`scroll ${art.key}`).size_full().overflow_y_scroll().items_center().child(v_flex23().flex_none().w(width).min_h(room.height).justify_center().gap(Math.round(sizes.text * 0.8)).text_color(ink).when(art.number !== null, (e) => e.child(lineEl(String(art.number), sizes.text, WORDS_LINE.text).text_color(t.muted))).child(lineEl(art.name, sizes.name, WORDS_LINE.name).font_weight(700)).when(art.text.trim() !== "", (e) => e.child(lineEl(art.text, sizes.text, WORDS_LINE.text).opacity(0.75))).when(art.why !== null, (e) => e.child(lineEl(art.why ?? "", 14, 1.45).text_color(t.muted)))));
+  const lineEl = (text, size, line) => div45().w_full().text_size(size).line_height(`${Math.round(size * line)}px`).whitespace_normal().child(text);
+  return div45().absolute().left(0).top(BAR_H).w(room.width).h(room.height).child(v_flex24().id(`scroll ${art.key}`).size_full().overflow_y_scroll().items_center().child(v_flex24().flex_none().w(width).min_h(room.height).justify_center().gap(Math.round(sizes.text * 0.8)).text_color(ink).when(art.number !== null, (e) => e.child(lineEl(String(art.number), sizes.text, WORDS_LINE.text).text_color(t.muted))).child(lineEl(art.name, sizes.name, WORDS_LINE.name).font_weight(700)).when(art.text.trim() !== "", (e) => e.child(lineEl(art.text, sizes.text, WORDS_LINE.text).opacity(0.75))).when(art.why !== null, (e) => e.child(lineEl(art.why ?? "", 14, 1.45).text_color(t.muted)))));
 }
 function innerEl(art, layout, t, isWaitTold) {
   if (art.is === "picture")
     return pictureEl2(art.key, art.picture, layout);
   if (art.is === "words")
     return wordsEl(art, layout, t);
-  return v_flex23().size_full().items_center().justify_center().text_size(14).text_color(t.muted).when(isWaitTold, (e) => e.child("Getting the picture…"));
+  return v_flex24().size_full().items_center().justify_center().text_size(14).text_color(t.muted).when(isWaitTold, (e) => e.child("Getting the picture…"));
 }
 function pointsArtEl({ layers, layout, t, isAtOnce, isWaitTold, open }) {
   const height = layout.height - layout.bandHeight;
-  return div44().id("points art").absolute().left(0).top(0).w(layout.width).h(height).overflow_hidden().children(layers.map(({ art, id, opacity }) => div44().id(`art ${id}`).absolute().left(0).top(0).w(layout.width).h(height).bg(paperOf(art, t)).opacity(opacity).when(!isAtOnce, (e) => e.transition("opacity", LAYER_FADE_MS)).child(innerEl(art, layout, t, isWaitTold)))).when(open !== null, (e) => e.on_click((event, cx) => open?.(event, cx)));
+  return div45().id("points art").absolute().left(0).top(0).w(layout.width).h(height).overflow_hidden().children(layers.map(({ art, id, opacity }) => div45().id(`art ${id}`).absolute().left(0).top(0).w(layout.width).h(height).bg(paperOf(art, t)).opacity(opacity).when(!isAtOnce, (e) => e.transition("opacity", LAYER_FADE_MS)).child(innerEl(art, layout, t, isWaitTold)))).when(open !== null, (e) => e.on_click((event, cx) => open?.(event, cx)));
 }
 
 // src/paint-points-band.ts
-import { div as div46, image as image4 } from "gpui-kit";
-import { Textarea as Textarea3, h_flex as h_flex26, v_flex as v_flex24 } from "gpui-base";
+import { div as div47, image as image4 } from "gpui-kit";
+import { Textarea as Textarea3, h_flex as h_flex26, v_flex as v_flex25 } from "gpui-base";
 
 // src/paint-points-parts.ts
-import { div as div45 } from "gpui-kit";
+import { div as div46 } from "gpui-kit";
 import { h_flex as h_flex25 } from "gpui-base";
 var OUT_OPACITY = 0.35;
 var EDGE_SHARE = 0.3;
@@ -33694,13 +34207,13 @@ function pillFills({ ink, paper }, isFilled, isOn) {
 }
 function pillEl({ id, label, tip, isFilled = false, isPlain = false, isOn = false, maxW, press }, { ink, paper }) {
   const fills = pillFills({ ink, paper }, isFilled, isOn);
-  const el = h_flex25().id(id).flex_none().h(PILL_H).px(isPlain ? 12 : 15).items_center().justify_center().rounded_full().border_1().border_color(isFilled ? ink : isPlain ? paper : mixInto(ink, paper, EDGE_SHARE)).when(isFilled || isOn, (e) => e.bg(fills.rest)).text_color(isFilled ? paper : ink).text_size(TEXT).font_weight(500).whitespace_nowrap().accessibility_label(label).when(tip !== undefined, (e) => e.tooltip(tip ?? "")).when(maxW === undefined, (e) => e.child(label)).when(maxW !== undefined, (e) => e.flex_shrink_1().min_w(0).max_w(maxW ?? 0).child(div45().min_w(0).truncate().child(label)));
+  const el = h_flex25().id(id).flex_none().h(PILL_H).px(isPlain ? 12 : 15).items_center().justify_center().rounded_full().border_1().border_color(isFilled ? ink : isPlain ? paper : mixInto(ink, paper, EDGE_SHARE)).when(isFilled || isOn, (e) => e.bg(fills.rest)).text_color(isFilled ? paper : ink).text_size(TEXT).font_weight(500).whitespace_nowrap().accessibility_label(label).when(tip !== undefined, (e) => e.tooltip(tip ?? "")).when(maxW === undefined, (e) => e.child(label)).when(maxW !== undefined, (e) => e.flex_shrink_1().min_w(0).max_w(maxW ?? 0).child(div46().min_w(0).truncate().child(label)));
   if (press === null)
     return el.opacity(OUT_OPACITY).disabled(true);
   return el.hover((s) => s.bg(fills.hover)).active((s) => s.bg(fills.held)).on_click(press);
 }
 function badgeEl(sign, fill, ink) {
-  return div45().absolute().right(-3).bottom(-4).p(2).rounded_full().bg(ink).child(div45().w(17).h(17).rounded_full().bg(fill).text_color(ink).text_size(11).font_weight(700).line_height("17px").text_center().child(sign));
+  return div46().absolute().right(-3).bottom(-4).p(2).rounded_full().bg(ink).child(div46().w(17).h(17).rounded_full().bg(fill).text_color(ink).text_size(11).font_weight(700).line_height("17px").text_center().child(sign));
 }
 
 // src/paint-points-band.ts
@@ -33715,10 +34228,10 @@ function thumbInnerEl(art, name, box, t) {
   if (art.is === "picture" && !(art.picture.size && isTall(art.picture.size))) {
     const { small, size, edge } = art.picture;
     const place = size === null ? { left: 0, top: 0, ...box } : coverOf(size, box);
-    return div46().size_full().bg(edge ?? t.background).child(image4(small).absolute().left(place.left - 1).top(place.top - 1).w(place.width).h(place.height));
+    return div47().size_full().bg(edge ?? t.background).child(image4(small).absolute().left(place.left - 1).top(place.top - 1).w(place.width).h(place.height));
   }
   const words = thumbWords(art.is === "loading" ? "" : name, box);
-  return div46().size_full().bg(flatten(t.raised, t.background)).p(words.pad).overflow_hidden().text_size(words.size).line_height(`${words.line}px`).text_color(t.foreground).whitespace_nowrap().children(words.lines.map((line) => div46().child(line)));
+  return div47().size_full().bg(flatten(t.raised, t.background)).p(words.pad).overflow_hidden().text_size(words.size).line_height(`${words.line}px`).text_color(t.foreground).whitespace_nowrap().children(words.lines.map((line) => div47().child(line)));
 }
 function thumbEl(point, i, band, box) {
   const { page, t, acts, thumbOf } = band;
@@ -33726,11 +34239,11 @@ function thumbEl(point, i, band, box) {
   const mark = point.mark === null ? null : MARKS[point.mark];
   const says = [point.number === null ? null : `Point ${point.number}`, point.name, mark?.says ?? null];
   const label = says.filter((s) => s !== null).join(", ");
-  const ringed = div46().p(RING.gap).border_2().border_color(isShown ? t.foreground : t.background).rounded(9).child(div46().id(`thumb picture ${point.name}`).relative().w(box.width).h(box.height).rounded(5).overflow_hidden().border_1().border_color(mixInto(t.foreground, t.background, THUMB_EDGE)).opacity(isShown ? 1 : OTHER_OPACITY).hover((s) => s.opacity(1)).child(thumbInnerEl(thumbOf(point), point.name, box, t)));
-  return div46().id(`thumb ${point.name}`).relative().flex_none().accessibility_label(label).tooltip(point.name).child(ringed).when(mark !== null, (e) => mark ? e.child(badgeEl(mark.sign, colorOf(t, mark.tone), t.background)) : e).on_click(acts.on([{ type: "point-show", name: point.name }]));
+  const ringed = div47().p(RING.gap).border_2().border_color(isShown ? t.foreground : t.background).rounded(9).child(div47().id(`thumb picture ${point.name}`).relative().w(box.width).h(box.height).rounded(5).overflow_hidden().border_1().border_color(mixInto(t.foreground, t.background, THUMB_EDGE)).opacity(isShown ? 1 : OTHER_OPACITY).hover((s) => s.opacity(1)).child(thumbInnerEl(thumbOf(point), point.name, box, t)));
+  return div47().id(`thumb ${point.name}`).relative().flex_none().accessibility_label(label).tooltip(point.name).child(ringed).when(mark !== null, (e) => mark ? e.child(badgeEl(mark.sign, colorOf(t, mark.tone), t.background)) : e).on_click(acts.on([{ type: "point-show", name: point.name }]));
 }
 var stripEl = (band, box) => h_flex26().absolute().left(band.layout.middle.left).bottom(band.layout.middle.bottom).w(band.layout.middle.width).h(band.layout.middle.height).items_center().justify_center().gap(THUMB_GAP).children(band.page.points.map((p, i) => thumbEl(p, i, band, box)));
-var fieldEl2 = (state, { layout, t, acts }) => h_flex26().id("points comment").absolute().left(layout.field.left).bottom(layout.field.bottom).w(layout.field.width).min_h(FIELD_H).items_end().rounded(10).border_1().border_color(t.input).bg(flatten(t.raised, t.background)).text_size(14).line_height("20px").child(div46().flex_1().min_w(0).pl(14).pr(8).py(9).child(Textarea3.new(state).w_full())).child(div46().flex_none().p(4).child(pillEl({
+var fieldEl2 = (state, { layout, t, acts }) => h_flex26().id("points comment").absolute().left(layout.field.left).bottom(layout.field.bottom).w(layout.field.width).min_h(FIELD_H).items_end().rounded(10).border_1().border_color(t.input).bg(flatten(t.raised, t.background)).text_size(14).line_height("20px").child(div47().flex_1().min_w(0).pl(14).pr(8).py(9).child(Textarea3.new(state).w_full())).child(div47().flex_none().p(4).child(pillEl({
   id: "points done",
   label: "Done",
   tip: "Done (Enter)",
@@ -33753,7 +34266,7 @@ function answersEl({ page, t, acts }, inks) {
     if (isOk) {
       const green = { ink: colorOf(t, "success"), paper: inks.paper };
       const pill = { id: "points ok", label: isOn ? "✓ OK" : "OK", tip: "OK (O)", press: acts.on([event]) };
-      return div46().flex_none().child(pillEl(pill, isOn ? green : inks).min_w(64));
+      return div47().flex_none().child(pillEl(pill, isOn ? green : inks).min_w(64));
     }
     return pillEl({ id: "points say", label, tip: "Comment (C)", isPlain: true, isOn, press: acts.on([event]) }, inks);
   });
@@ -33763,7 +34276,7 @@ function pointsBandEl(band) {
   const { controls, thumb } = layout;
   const inks = { ink: t.foreground, paper: flatten(t.background, t.background) };
   const hasSides = Boolean(page.points[page.at]?.before);
-  return v_flex24().id("points band").absolute().left(0).bottom(0).w_full().h(layout.bandHeight).bg(inks.paper).when(field === null && thumb !== null, (e) => thumb ? e.child(stripEl(band, thumb)) : e).child(h_flex26().absolute().right(BAND_EDGE).bottom(controls.bottom).w(controls.width).h(controls.height).items_center().justify_end().gap(8).when(hasSides, (e) => e.child(sidesEl(band))).when(opening !== null, (e) => opening ? e.child(pillEl({
+  return v_flex25().id("points band").absolute().left(0).bottom(0).w_full().h(layout.bandHeight).bg(inks.paper).when(field === null && thumb !== null, (e) => thumb ? e.child(stripEl(band, thumb)) : e).child(h_flex26().absolute().right(BAND_EDGE).bottom(controls.bottom).w(controls.width).h(controls.height).items_center().justify_end().gap(8).when(hasSides, (e) => e.child(sidesEl(band))).when(opening !== null, (e) => opening ? e.child(pillEl({
     id: "points open",
     label: opening.button.label,
     maxW: OPEN_MAX_W,
@@ -33773,7 +34286,7 @@ function pointsBandEl(band) {
 var pointsFieldEl = (band) => band.field ? [fieldEl2(band.field, band)] : [];
 
 // src/paint-points-bar.ts
-import { div as div47 } from "gpui-kit";
+import { div as div48 } from "gpui-kit";
 import { h_flex as h_flex27 } from "gpui-base";
 function pointsBarEl(page, left, inks, acts) {
   const { title, note, allGood, send } = page;
@@ -33787,26 +34300,26 @@ function pointsBarEl(page, left, inks, acts) {
     tip: "Back (Esc)",
     isPlain: true,
     press: acts.on([{ type: "leave-points" }])
-  }, inks)).child(div47().flex_1().min_w(0).truncate().text_size(HEAD_TEXT).font_weight(600).child(title)).when(note !== null, (e) => e.child(div47().flex_shrink_1().min_w(0).truncate().text_size(TEXT).child(note ?? ""))).when(allGood !== null, (e) => allGood ? e.child(sendEl("points all good", allGood, false)) : e).child(sendEl("points send", send, true));
+  }, inks)).child(div48().flex_1().min_w(0).truncate().text_size(HEAD_TEXT).font_weight(600).child(title)).when(note !== null, (e) => e.child(div48().flex_shrink_1().min_w(0).truncate().text_size(TEXT).child(note ?? ""))).when(allGood !== null, (e) => allGood ? e.child(sendEl("points all good", allGood, false)) : e).child(sendEl("points send", send, true));
 }
 
 // src/paint-points-caption.ts
-import { div as div48 } from "gpui-kit";
-import { h_flex as h_flex28, v_flex as v_flex25 } from "gpui-base";
+import { div as div49 } from "gpui-kit";
+import { h_flex as h_flex28, v_flex as v_flex26 } from "gpui-base";
 var PAD_Y = 4;
 var ZOOM_SLACK = 0.5;
 var FADE_H = 18;
 function lineEl3(line, t) {
   const color = line.tone === "changed" ? colorOf(t, "needsYou") : line.tone === "error" ? colorOf(t, "error") : supportingOf(t);
-  const words = div48().text_color(color).whitespace_normal().child(line.text);
+  const words = div49().text_color(color).whitespace_normal().child(line.text);
   return line.isComment ? h_flex28().items_start().child(responseArrowEl(color)).child(words.flex_1().min_w(0)) : words;
 }
 function pointsCaptionEl({ key, number, name, lines, height, layout, t, measured }) {
   const { width, bottom, height: room } = layout.caption;
   const isLonger = height !== null && height > room + ZOOM_SLACK;
   const paper = flatten(t.background, t.background);
-  const words = v_flex25().id("points words").w_full().flex_none().min_h(room).justify_center().pl(BAND_EDGE).pr(8).pt(PAD_Y).pb(isLonger ? FADE_H : PAD_Y).text_size(14).line_height("20px").when(name !== null, (e) => e.child(h_flex28().items_start().gap(9).pb(2).text_size(16).line_height("22px").when(number !== null, (n) => n.child(div48().flex_none().text_color(t.muted).child(String(number)))).child(div48().min_w(0).font_weight(600).text_color(t.foreground).whitespace_normal().child(name ?? "")))).children(lines.map((l) => lineEl3(l, t))).on_size_change(measured);
-  return div48().id("points caption").absolute().left(0).bottom(bottom).w(width + BAND_EDGE).h(room).overflow_hidden().bg(paper).child(v_flex25().id(`points words ${key}`).size_full().overflow_y_scroll().child(words)).when(isLonger, (e) => e.child(edgeFade(t.background, false).id("points words fade").absolute().left(0).right(0).bottom(0).h(FADE_H)));
+  const words = v_flex26().id("points words").w_full().flex_none().min_h(room).justify_center().pl(BAND_EDGE).pr(8).pt(PAD_Y).pb(isLonger ? FADE_H : PAD_Y).text_size(14).line_height("20px").when(name !== null, (e) => e.child(h_flex28().items_start().gap(9).pb(2).text_size(16).line_height("22px").when(number !== null, (n) => n.child(div49().flex_none().text_color(t.muted).child(String(number)))).child(div49().min_w(0).font_weight(600).text_color(t.foreground).whitespace_normal().child(name ?? "")))).children(lines.map((l) => lineEl3(l, t))).on_size_change(measured);
+  return div49().id("points caption").absolute().left(0).bottom(bottom).w(width + BAND_EDGE).h(room).overflow_hidden().bg(paper).child(v_flex26().id(`points words ${key}`).size_full().overflow_y_scroll().child(words)).when(isLonger, (e) => e.child(edgeFade(t.background, false).id("points words fade").absolute().left(0).right(0).bottom(0).h(FADE_H)));
 }
 
 // src/points-caption.ts
@@ -34123,7 +34636,7 @@ class PointsWindow {
     const { t, zoom } = paintEnvOf(this.herdr.theme(), this.herdr.settings());
     const { page, point, acts, opening } = this;
     const paper = flatten(t.background, t.background);
-    const root = div49().id("points window").relative().size_full().overflow_hidden().bg(paper).key_context(CONTEXT).track_focus(this.focus).on_action(BACK, (_e, own) => this.back(own)).on_key_down((e, own) => this.onKey(e, own)).on_size_change((_size, own) => own.notify());
+    const root = div50().id("points window").relative().size_full().overflow_hidden().bg(paper).key_context(CONTEXT).track_focus(this.focus).on_action(BACK, (_e, own) => this.back(own)).on_key_down((e, own) => this.onKey(e, own)).on_size_change((_size, own) => own.notify());
     if (page === null || point === null)
       return root;
     this.copyPictures(page, cx);
@@ -35707,10 +36220,9 @@ class Inbox extends View2 {
       this.isTypedOn = true;
       this.scroll?.showSelected();
     };
-    const onSubmit = () => this.keyMoves.pressedOn(typing);
     const hint = this.drawn.hints[typing];
     const { steps } = this;
-    this.input = openField3({ rowId: typing, page, list, hint, onEdit, onSubmit, steps }, hasKeys, focusedTerminal);
+    this.input = openField3({ rowId: typing, page, list, hint, onEdit, steps }, hasKeys, focusedTerminal);
     this.replyDue = null;
     if (hasKeys)
       this.input.state.focus();
@@ -35780,6 +36292,7 @@ class Inbox extends View2 {
     this.focus?.focus();
   }
   pressButton(on, button, by, cx) {
+    this.scroll?.pressed(button, on.all !== null);
     pressDrawnButton(this, on, button, by, cx);
   }
   onKey(drawn, pressed, cx) {
@@ -35801,7 +36314,7 @@ class Inbox extends View2 {
     const isReplyDue = typing !== null && typing === this.replyDue;
     if (isReplyDue && typeAhead({ rowId: typing, page, list }, pressed, cx))
       return cx.stop_propagation();
-    if (!this.keyMoves.run(drawn, key, typing, cx))
+    if (!this.keyMoves.run(drawn, pressed, typing, cx))
       this.isTypedOn ||= typing !== null;
   }
   focusTerminal(terminal) {

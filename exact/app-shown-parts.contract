@@ -30,13 +30,13 @@ members App
   derive shownNotSent = unsentPrRows.concat(unsentComments).concat(unsentListed).concat(notSentOn("asks", inbox.asks, outRow)).concat(notSentOn("findings", inbox.findings, outRow))
   derive shownProjects = isListing ? inbox.projects.map(p => p.id) : []
   derive settledProjects = isListing ? inbox.projects.filter(p => p.rows.filter(r => r.state == "settled").length > 0).map(p => p.id) : []
-  derive replyPart = `${replyIsDetached ? "any" : nav.tab} reply ${replyId}`
+  derive replyPart = `${drawnReply.isApart ? "any" : nav.tab} reply ${replyId}`
   derive blockParts = matchingInbox ? statusBlockParts(inbox, drawnNote, isGoalBarShown) : []
   derive openTitles = openListed == "" ? [] : inbox.projects.filter(p => p.rows.map(r => r.id).includes(openListed)).map(p => listedTitle(p))
-  derive shownParts = [replyVisible ? replyPart : "", replyPlan.lines.length > 0 ? "any saved" : "", statusOpenAsk != "" ? `status ask ${statusOpenAsk}` : "", openListed != "" ? `any listed ${openListed}` : "", matchingInbox ? "any page" : ""].filter(p => p != "").concat(blockParts).concat(shownBanners.map(b => `any banner ${b}`)).concat(shownResults).concat(shownNotSent).concat(openComments.map(c => `asks comment ${c}`)).concat(shownProjects.map(p => `any project ${p}`)).concat(settledProjects.map(p => `any settled ${p}`)).concat(openTitles.map(t => `any title ${t}`)).concat(isSendingRow ? [`any sending ${submittedKey}`] : []).concat(refusals.map(f => `any refused ${f.row}`)).map(p => `${selectedSession} ${p}`)
+  derive shownParts = [drawnReply.isShown ? replyPart : "", drawnSaved.length > 0 ? "any saved" : "", statusOpenAsk != "" ? `status ask ${statusOpenAsk}` : "", openListed != "" ? `any listed ${openListed}` : "", matchingInbox ? "any page" : ""].filter(p => p != "").concat(blockParts).concat(shownBanners.map(b => `any banner ${b}`)).concat(shownResults).concat(shownNotSent).concat(openComments.map(c => `asks comment ${c}`)).concat(shownProjects.map(p => `any project ${p}`)).concat(settledProjects.map(p => `any settled ${p}`)).concat(openTitles.map(t => `any title ${t}`)).concat(isSendingRow ? [`any sending ${submittedKey}`] : []).concat(refusals.map(f => `any refused ${f.row}`)).map(p => `${selectedSession} ${p}`)
   derive partsKey = idsKey(shownParts)
   // Rows slide as one box only when a part above them comes or goes. That box holds every row, so sliding it is slow.
-  derive hasPartAbove = shownBanners.length > 0 or connectionLabel != "Connected" or (matchingInbox and inbox.readOnly) or replyPlan.lines.length > 0 or (replyVisible and (replyIsDetached or replyIsGoal))
+  derive hasPartAbove = shownBanners.length > 0 or connectionLabel != "Connected" or (matchingInbox and inbox.readOnly) or drawnSaved.length > 0 or (drawnReply.isShown and (drawnReply.isApart or replyIsGoal))
   state hadPartAbove = false
   derive slidesAsOne = hasPartAbove or hadPartAbove
   task partAboveCame when hasPartAbove and not hadPartAbove
@@ -77,8 +77,13 @@ members App
   derive isSavedOpening = arrivingParts.includes(`${selectedSession} any saved`)
   task partsDrawn when idsKey(drawnParts) != partsKey key=partsKey
     after(120, noteDrawnParts)
+  // A part that arrives keeps the wait it began with, since another one would move its fade to another time.
+  task holdNoted when holds and not hasHeld and arrivingParts.length > 0
+    after(1, noteHold)
+  action noteHold
+    hasHeld = true
   action noteDrawnParts
-    hasHeld = holds
+    hasHeld = hasHeld or holds
     drawnParts = shownParts
     // A Status page that has just opened is settled at once, so what a press then brings waits for its space.
     settledParts = settledParts.filter(p => shownParts.includes(p) or staysSettled(p, selectedSession, nav.tab, matchingInbox)).concat(hasSettledStatus ? [] : blockParts.map(p => `${selectedSession} ${p}`))
