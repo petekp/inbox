@@ -1,5 +1,6 @@
 import type { Child, ChildKind, DelegateState, SessionStatus, StatusHead, Subject, SubjectStatus } from '../../types'
 import { droppedMilestoneIds, goalFields } from './status-upgrade-goal'
+import { withQueuedWhereUnstarted } from './status-not-started'
 import { decisionsOf, lookOf, stillNeedsOf } from './status-upgrade-steps'
 import {
   clipWords,
@@ -192,10 +193,11 @@ export function upgradeStatus(saved: unknown): SessionStatus | null {
   const children = Array.isArray(o.children) ? o.children.map(childOf).filter((c): c is Child => c !== null) : []
   const goal = goalFields(o, subjects)
   const dropped = droppedMilestoneIds(goal.milestones)
+  const isRunning = (c: Child) => c.endedAt === null
+  const work = withQueuedWhereUnstarted({ ...goal, subjects, children }, null, isRunning)
 
   return {
     head: 'head' in o ? headOf(o.head) : headOfGoal(o.goal),
-    subjects,
     children,
     askSubjects: savedWorkLinks(o.askSubjects, dropped),
     prSubjects: savedWorkLinks(o.prSubjects, dropped),
@@ -212,6 +214,7 @@ export function upgradeStatus(saved: unknown): SessionStatus | null {
     changedAt: time(o.changedAt),
     quietCalls: time(o.quietCalls) ?? 0,
     ...goal,
+    ...work,
     ...decisionsOf(o.decided, o.decidedSeenAt),
   }
 }

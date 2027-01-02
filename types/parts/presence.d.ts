@@ -55,8 +55,20 @@ export type AwayCall = {
 /**
  * What one call wrote. `coversTo` is when it read the saved work. `isPartial` says that a sentence of the
  * answer was dropped, because the saved work did not bear it out or the answer had too many. Absent when none was.
+ *
+ * `read` is the work the call read, for a host where another window of the session can take the answer over. In the
+ * answer that window holds, `missesFrom` is when the first work changed that the call did not read and its own copy has.
  */
-export type AwayAnswer = { sentences: AwaySentence[]; coversTo: number; isPartial?: true }
+export type AwayAnswer = {
+  sentences: AwaySentence[]
+  coversTo: number
+  isPartial?: true
+  read?: AwayWorkRead[]
+  missesFrom?: number
+}
+
+/** Work a call read, by its name key. `still-to-come` is finished work the person does not have yet. */
+export type AwayWorkRead = { name: string; state: 'open' | 'still-to-come' | 'in-use' | 'dropped' }
 
 /** What tells the person what changed since `since`, when they were last here. */
 export type AwayNote = {

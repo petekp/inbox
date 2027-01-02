@@ -1,7 +1,7 @@
 import type { SessionStatus } from '../../types'
 import type { StatusSync } from '../view/sync-state'
 import type { StatusExchange } from '../runtime/status-records'
-import { stepOf } from './status-steps'
+import { notInYet, stepOf } from './status-steps'
 import { duration } from './text'
 
 /** How many Status calls after replies with agent activity may change nothing on the page before it says it is stale. */
@@ -21,7 +21,16 @@ function pageWords(o: SessionStatus | null): string {
 
   const choices = o.decided?.map(d => [d.at, d.what, d.why])
 
-  return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones, choices, o.suggestions])
+  return JSON.stringify([
+    o.head,
+    subjects,
+    o.goal?.text,
+    o.goal?.metAt,
+    milestones,
+    notInYet(o),
+    choices,
+    o.suggestions,
+  ])
 }
 
 /**
