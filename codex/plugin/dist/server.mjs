@@ -1100,7 +1100,7 @@ function herdrTarget(env) {
 var HERDR_FORMAT = 1;
 
 // ../core/remote/herdr-press-file.ts
-var isRanPart = (x) => isRecord3(x) && (x.kind === "open" || x.kind === "copy") && typeof x.name === "string" && typeof x.isCommand === "boolean";
+var isRanPart = (x) => isRecord3(x) && (x.kind === "open" || x.kind === "copy") && typeof x.name === "string" && typeof x.isCommand === "boolean" && (x.lacks === void 0 || x.lacks === "some" || x.lacks === "maybe");
 var PRESS_TARGETS = {
   resume: "id",
   answer: "id",

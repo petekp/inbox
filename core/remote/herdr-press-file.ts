@@ -9,6 +9,7 @@ import { listInputOf } from '../domain/presence'
 import type { Holds } from '../view/timing'
 import { preconditionsOf, type Precondition } from '../domain/preconditions'
 import { arePointAnswers } from '../domain/point-answers'
+import type { LocalPart } from '../../types'
 
 /** A press the Herdr look made, with the look's holds, which `press()` needs to tell a stale press. */
 export type PressFile = {
@@ -26,14 +27,15 @@ export type PressFile = {
   when?: Precondition[]
 }
 
-/** An open or a copy the look ran for a press, as a row's result names it. */
-export type RanPart = { kind: 'open' | 'copy'; name: string; isCommand: boolean }
+/** An open or a copy the look ran for a press, as a row's result names it, with what the page it opened lacks. */
+export type RanPart = Pick<LocalPart, 'name' | 'isCommand' | 'lacks'> & { kind: 'open' | 'copy' }
 
 const isRanPart = (x: unknown): x is RanPart =>
   isRecord(x) &&
   (x.kind === 'open' || x.kind === 'copy') &&
   typeof x.name === 'string' &&
-  typeof x.isCommand === 'boolean'
+  typeof x.isCommand === 'boolean' &&
+  (x.lacks === undefined || x.lacks === 'some' || x.lacks === 'maybe')
 
 /** A look at the Status the Herdr look drew, written once the look ended. It has no press. */
 type LookFile = { format: typeof HERDR_FORMAT; id: string; look: ReportedLook }

@@ -1,7 +1,7 @@
 import { PR_READ_FIRST_LABELS, readFirstEffect } from '../view/pr-press'
 import type { PrPress, PrReadFirstPress, PrStaleReadPress } from '../view/pr-press'
 import type { RowPress } from '../domain/presses'
-import { partsText } from '../view/feedback'
+import { partsText } from '../view/local-result-words'
 import { finishedResult, isRunByLook, withResult } from './press-effects'
 import { localLast, pendingResult } from '../view/pressed'
 import { pressOn, withHolds } from './session-presses'
