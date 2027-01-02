@@ -83,6 +83,8 @@ shape PointsPress
   row: string
   action: string
   text: string
+  // The host has taken every answer of it since the person pressed Send.
+  isTaken: bool
 
 shape PointsReply
   session: string
@@ -110,7 +112,7 @@ shape PointsMoved
   replies: PointsReply[]
   isWaiting: bool
 
-// What a row shows of its points now: how many are answered, the answers on their way, and the points' pictures.
+// What a row shows of its points now: how many are answered, the answers or the reply on their way, and the points' pictures.
 shape RowPoints
   row: string
   count: string

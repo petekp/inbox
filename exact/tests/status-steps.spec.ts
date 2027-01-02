@@ -170,6 +170,19 @@ test('Asks shows the stop its count is for, with Resume, when the agent closed i
   expect(snapshot.asksEmptyTitle).toBe('')
 })
 
+test.each([
+  ['stopped', 'api-error', { cause: 'overloaded', text: null }],
+  ['stopped', 'usage-limit', null],
+  ['stopped', 'billing', null],
+  ['signed-out', 'sign-in', null],
+] as const)('Asks says nothing under the %s banner of a stop of kind %s', async (banner, kind, apiError) => {
+  const s = sessionNamed(STOPPED)
+  const stop = { kind, apiError, detail: '', resets: null, at: NOW - 60_000 }
+  const { snapshot } = await project({ ...s, stop, ledger: { ...s.ledger, items: [] } })
+  expect(snapshot.banners.map(b => b.id)).toContain(banner)
+  expect(snapshot.asksEmptyTitle).toBe('')
+})
+
 test('the helper sends a press of Tell the agent to continue after a lost turn', async () => {
   const fixture = await startFixture({ lostTurn: true })
   try {

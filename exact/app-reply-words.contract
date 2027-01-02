@@ -1,0 +1,117 @@
+use draftFor, hasOpenRow, rowsIn, settledFeedback, settledRows from "./model.contract"
+use RowPoints from "./points-model.contract"
+use isDrawnOn from "./app-refused-press.contract"
+
+fn sendName(draft: string, revision: number): string = `${draft} ${revision}`
+fn sendWords(draft: string, text: string): string = `${draft} ${text}`
+// As the host words it once it has the reply, and once it is done with it. The summary of all sessions cuts long words.
+fn oneLine(text: string): string = text.split("\n").join(" ").split("\t").join(" ").split(" ").filter(w => w != "").join(" ")
+fn sendingWords(text: string): string = `Sending: ${oneLine(text)}`
+fn isLineOf(line: string, words: string): bool = line == words or (line.endsWith("…") and words.startsWith(line.slice(0, line.length - 1)))
+
+// When the page first listed a sent reply, by the page's own clock.
+shape SendStart
+  words: string
+  at: number
+  // The row already said the same words, from an earlier reply.
+  isRepeat: bool
+
+// Where a sent reply's words show until the host has them: on the row, in the open field, or under Saved replies.
+members App
+  derive isSendInDoubt = isSendUnconfirmed or (mutationError != "" and errorPress == receiptId) or shownReceiptError != ""
+  derive isReplyOnWay = isSendingRow and submittedDraft != "" and submittedText != "" and submittedRow != "goal"
+  // The row a reply answers can close before the press has its answer. Its field does not open again above the rows then.
+  derive isFieldSent = activeReplyWaiting and submittedRevision == activeDraft.revision and submittedText == activeDraft.text
+  // The field of a reply on its way is empty, so the person can type another. One whose delivery is in doubt, or that the
+  // person opened from Saved replies, shows its words until the send ends.
+  state shownSent = ""
+  derive isSentShown = isSubmittedText and not isFieldTaken and not replyIsGoal and shownSent == sendName(replyId, activeDraft.revision)
+  derive isSentTextHidden = not replyIsGoal and (isFieldTaken or (isSubmittedText and not isSentShown))
+  derive isHiddenInDoubt = isSentTextHidden and submittedDraft == replyId and (isSendInDoubt or disconnected)
+  task hiddenInDoubt when isHiddenInDoubt
+    after(1, showSentWords)
+  action showSentWords
+    if isHiddenInDoubt
+      shownSent = sendName(replyId, activeDraft.revision)
+  // The one the person opened stays marked while its field is open and its words are the same.
+  derive isShownSentOver = shownSent != "" and shownSent != sendName(replyId, activeDraft.revision)
+  task shownSentOver when isShownSentOver
+    after(1, forgetShownSent)
+  action forgetShownSent
+    if isShownSentOver
+      shownSent = ""
+  // The host can end a reply while another press holds the slot. One it took is neither sent nor unsent any more, and one that
+  // failed is unsent, unless the person typed other words in its field since.
+  derive everySend = savedReplies.sent.concat(submittedReply)
+  derive endedReplies = everySend.filter(q => recovery.session == selectedSession and q.id != receiptId and recovery.ended.includes(q.id) and (not recovery.doubted.includes(q.id) or draftFor(drafts, q.draft).text == q.text))
+  derive takenReplies = endedReplies.filter(q => not recovery.doubted.includes(q.id))
+  // Another press can hold the slot as the host takes the reply, and the draft then goes only after it.
+  derive isFieldTaken = everySend.filter(q => recovery.session == selectedSession and recovery.ended.includes(q.id) and not recovery.doubted.includes(q.id) and q.draft == replyId and q.revision == activeDraft.revision and q.text == activeDraft.text).length > 0
+  derive openSends = everySend.filter(q => not endedReplies.map(e => e.id).includes(q.id))
+  derive openDrafts = drafts.filter(d => takenReplies.filter(q => q.draft == d.id and q.revision == d.revision and q.text == d.text).length == 0)
+  derive sentReplies = openSends.filter(q => q.draft.startsWith(`${selectedSession}:`))
+  derive sentWords = sentReplies.map(q => sendWords(q.draft, q.text))
+  // One failed check is most often followed by one that works.
+  derive isEverySendInDoubt = disconnected or isCheckFailing
+  state isEveryDoubtSteady = false
+  task everyDoubtStays when isEverySendInDoubt and not isEveryDoubtSteady
+    after(2000, noteEveryDoubt)
+  task everyDoubtEnds when isEveryDoubtSteady and not isEverySendInDoubt
+    after(1, noteEveryDoubt)
+  action noteEveryDoubt
+    isEveryDoubtSteady = isEverySendInDoubt
+  // A reply whose own delivery is in doubt stays so after another press takes the slot.
+  state doubtedIds: string[] = []
+  derive nextDoubtedIds = savedReplies.sent.filter(q => q.draft == submittedDraft ? isSendInDoubt and not isCheckFailing : doubtedIds.includes(q.id)).map(q => q.id)
+  task doubtsChange when doubtedIds.join(" ") != nextDoubtedIds.join(" ") key=nextDoubtedIds.join(" ")
+    after(1, noteDoubts)
+  action noteDoubts
+    doubtedIds = nextDoubtedIds
+  derive doubtedWords = sentReplies.filter(q => isEveryDoubtSteady or (q.draft == submittedDraft ? isSendInDoubt : recovery.doubted.includes(q.id) or doubtedIds.includes(q.id))).map(q => sendWords(q.draft, q.text))
+  // Several replies can be on their way. Each row that the page draws says so for its own, until the delivery is in doubt.
+  derive pageRows = matchingInbox and not helpShown ? sentReplies.map(q => draftFor(drafts, q.draft).row).filter(row => row != "" and row != "goal" and not settledRows(inbox).includes(row) and (nav.tab == "status" ? row.startsWith("choice-") or row == statusOpenAsk or row == openListed : isDrawnOn(inbox, nav.tab, row, openListed, statusOpenAsk, activePlace.options))) : []
+  derive lastOnWay = isReplyOnWay ? [RowPoints(row=submittedRow, count="", sending=sendingWords(submittedText), stack=[])] : []
+  derive earlierOnRows = sentReplies.filter(q => q.draft != submittedDraft and not doubtedWords.includes(sendWords(q.draft, q.text)) and pageRows.includes(draftFor(drafts, q.draft).row))
+  derive saidByHost = matchingInbox ? sentReplies.filter(q => rowsIn(inbox).filter(r => r.id == draftFor(drafts, q.draft).row and isLineOf(r.feedback, `↳ ${oneLine(q.text)}`)).length > 0).map(q => sendWords(q.draft, q.text)) : []
+  derive repeatedWords = sendStarts.filter(s => s.isRepeat).map(s => s.words)
+  derive earlierOnWay = earlierOnRows.filter(q => not saidByHost.includes(sendWords(q.draft, q.text)) or repeatedWords.includes(sendWords(q.draft, q.text)))
+  derive replyOnRow = lastOnWay.concat(earlierOnWay.map(q => RowPoints(row=draftFor(drafts, q.draft).row, count="", sending=sendingWords(q.text), stack=[])))
+  derive wordsOnRows = earlierOnRows.map(q => sendWords(q.draft, q.text)).concat(isReplyOnWay and pageRows.includes(submittedRow) ? [sendWords(submittedDraft, submittedText)] : [])
+  // A reply reads as unconfirmed from its send until the device reads that the host took it, which is most often a moment
+  // later. So where no row says it, Saved replies waits about 3 seconds from the send, unless its delivery is in doubt. A row
+  // that the reply closed says it until the host is done with it, so the wait then starts again.
+  state sendStarts: SendStart[] = []
+  state agedSends: string[] = []
+  derive startedWords = sendStarts.map(s => s.words)
+  derive everySentWords = openSends.map(q => sendWords(q.draft, q.text))
+  derive unstartedSends = everySentWords.filter(words => not startedWords.includes(words))
+  derive endedSends = startedWords.concat(agedSends).filter(words => not everySentWords.includes(words))
+  task sendsChange when draftsLoaded and unstartedSends.length + endedSends.length > 0 key=unstartedSends.concat(endedSends).join("|")
+    after(1, noteSends)
+  action noteSends
+    let now = performanceNow()
+    sendStarts = sendStarts.filter(s => everySentWords.includes(s.words)).concat(unstartedSends.map(words => SendStart(words=words, at=now, isRepeat=saidByHost.includes(words))))
+    agedSends = agedSends.filter(words => everySentWords.includes(words))
+  derive settledWords = matchingInbox ? sentReplies.filter(q => settledFeedback(inbox).filter(r => r.id == draftFor(drafts, q.draft).row and (r.feedback.includes(sendingWords(q.text)) or isLineOf(r.feedback, `↳ ${sendingWords(q.text)}`))).length > 0).map(q => sendWords(q.draft, q.text)) : []
+  derive waitingSends = sentWords.filter(words => not agedSends.includes(words))
+  task sendsAge when waitingSends.length + settledWords.length > 0
+    every(250, noteAgedSends)
+  action noteAgedSends
+    let now = performanceNow()
+    let aged = sendStarts.filter(s => waitingSends.includes(s.words) and not settledWords.includes(s.words) and (doubtedWords.includes(s.words) or now - s.at >= 2750)).map(s => s.words)
+    if settledWords.length > 0
+      sendStarts = sendStarts.map(s => settledWords.includes(s.words) ? SendStart(s, at=now) : s)
+    if aged.length + settledWords.length > 0
+      agedSends = agedSends.filter(words => not settledWords.includes(words)).concat(aged)
+  derive shownWords = waitingSends.concat(wordsOnRows).concat(replyVisible and isSentShown ? [sendWords(replyId, activeDraft.text)] : [])
+  derive unsaidWords = replyPlan.lines.filter(l => l.isSent).map(l => sendWords(l.draft, l.text)).filter(words => not shownWords.includes(words))
+  // As a row settles, no row says its reply for a few frames. Saved replies does not list it for that moment. A reply whose
+  // row is open on another tab is listed at once.
+  derive openRowWords = matchingInbox ? sentReplies.filter(q => hasOpenRow(inbox, draftFor(drafts, q.draft).row) and not pageRows.includes(draftFor(drafts, q.draft).row)).map(q => sendWords(q.draft, q.text)) : []
+  state steadyWords: string[] = []
+  derive listedWords = unsaidWords.filter(words => steadyWords.includes(words) or doubtedWords.includes(words) or openRowWords.includes(words))
+  derive replyLines = replyPlan.lines.filter(l => not l.isSent or listedWords.includes(sendWords(l.draft, l.text)))
+  task unsaidSteady when unsaidWords.join("|") != steadyWords.join("|") key=unsaidWords.join("|")
+    after(500, noteUnsaidWords)
+  action noteUnsaidWords
+    steadyWords = unsaidWords

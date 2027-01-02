@@ -20,6 +20,7 @@ The page shows one point at a time. The row shows a small stack of the question'
 | `exact/tools/points-rules.ts` | The page's moves and words on the device. Runs the shared controller, which `exact/tools/prepare-client.ts` puts in the app's code, and answers with the page to draw and the presses to send. It also keeps the book the device saves: for each session, what the person typed and sent, and the Cancels out. |
 | `exact/tools/points-session.ts` | One session's pages on the device: turns a move into an event of the shared controller, and gives the press that follows from it. |
 | `exact/tools/points-cancels.ts` | A Cancel of answers on the device. The session, not the answer to the press, says whether a Cancel brought the answers back, also after the app was closed. |
+| `exact/tools/points-ends.ts` | The end of a send of answers on the device. A confirmed send ends once a read shows its answers, and a send that waited goes out without the answers the agent's computer has taken since. |
 | `exact/modules/web/picture-parts.js` | Exact web module. Finds the parts of the page that the contract draws, as they come and go, and shows the list around the picture while the page opens and closes. |
 | `exact/modules/web/picture-deck.js` | Exact web module. The `picture-deck` tag: one picture for each point, side by side, and the room each one has. It turns the page after a press, a key or a finger. |
 | `exact/modules/web/picture-leaf.js` | Exact web module. One point's picture: its zoom, its place, Before and After, and its pin. |

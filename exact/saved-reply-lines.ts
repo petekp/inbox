@@ -11,7 +11,7 @@ const hasUnsentText = (d: Draft) => d.text.trim() !== '' && d.text !== d.start
  * confirmed. It leaves out words the page already shows, in the open field or on the settled row the reply closed.
  */
 export function planReplies([input]: Args<'planReplies'>): Result<'planReplies'> {
-  const { drafts, sent, session, openDraft, isDeliveryStuck, settled } = input
+  const { drafts, sent, session, openDraft, isDeliveryStuck, doubted, settled } = input
   const isUnconfirmed = (d: Draft) => sent.some(reply => isSubmittedDraft(d, reply))
   const lines = drafts
     .filter(d => d.session === session)
@@ -21,7 +21,8 @@ export function planReplies([input]: Args<'planReplies'>): Result<'planReplies'>
       const line = { draft: d.id, title: d.title }
       const isSent = isUnconfirmed(d)
       const unsent = !isOpen && !isSent && hasUnsentText(d) ? [{ ...line, id: d.id, text: d.text, isSent: false }] : []
-      const isGoalOnPage = isSent && d.row === 'goal' && (isOpen || !isDeliveryStuck)
+      const isInDoubt = isDeliveryStuck || sent.some(reply => reply.draft === d.id && doubted.includes(reply.id))
+      const isGoalOnPage = isSent && d.row === 'goal' && (isOpen || !isInDoubt)
       if (isGoalOnPage || (isOpen && !isDeliveryStuck)) return unsent
       const isOnRow = (text: string) => feedback.includes(oneLine(text))
       const words = new Set(sent.flatMap(({ draft, text }) => (draft === d.id && !isOnRow(text) ? [text] : [])))

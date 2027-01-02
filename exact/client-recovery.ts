@@ -132,6 +132,8 @@ export async function nextRecovery(
   const selected = pending.find(p => p.id === active) ?? pending[0]
   const queued: Result<'loadRecovery'>['queued'] = []
   const typedGoals: Result<'loadRecovery'>['typedGoals'] = []
+  const doubted: string[] = []
+  const ended: string[] = []
   if (!selected)
     return {
       revision: 0,
@@ -145,14 +147,24 @@ export async function nextRecovery(
       hasOthers: false,
       queued,
       typedGoals,
+      doubted,
+      ended,
     }
   let finished: Pending | undefined
   for (const action of pending) {
     const isReply = isKeptReply(action)
     if (finished && !isReply) continue
     const state = await inspect(action).catch(() => '')
-    if (isFinalState(state)) finished ??= action
-    if (isReply && state === 'submitted') (action.row === 'goal' ? typedGoals : queued).push(queuedReply(action))
+    if (isFinalState(state)) {
+      finished ??= action
+      ended.push(action.id)
+    }
+    const isOnItsWay = state === 'submitted'
+    const isUnchecked = state === ''
+    const isInDoubt = state === 'unconfirmed' || (isFinalState(state) && state !== 'confirmed')
+    if (isReply && isInDoubt) doubted.push(action.id)
+    if (isReply && action.row === 'goal' && (isOnItsWay || isUnchecked)) typedGoals.push(queuedReply(action))
+    else if (isReply && isOnItsWay) queued.push(queuedReply(action))
   }
   const action = finished ?? selected
   return {
@@ -167,6 +179,8 @@ export async function nextRecovery(
     hasOthers: pending.length > 1,
     queued,
     typedGoals,
+    doubted,
+    ended,
   }
 }
 

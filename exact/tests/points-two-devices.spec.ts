@@ -375,8 +375,31 @@ test.each([
   phone.move('point-field', { name: 'Rule 1' })
   phone.move('point-comment', { text: 'Use red' })
   const sent = JSON.parse(phone.send().text) as Record<string, { comment: string }>
-  expect(Object.entries(sent).map(([name, { comment }]) => [name, comment])).toEqual([
-    ['Rule 1', 'Use red'],
-    ['Rule 3', 'Use green'],
-  ])
+  const comments = Object.entries(sent).map(([name, { comment }]) => [name, comment])
+  expect(Object.fromEntries(comments)).toEqual({ 'Rule 1': 'Use red', 'Rule 3': 'Use green' })
+})
+
+test('Send sends nothing again between the end of a send and the read that shows its answers', async () => {
+  const phone = await sentAndHeld([null, 'Use blue'])
+  const moved = phone.move('press-settled', { pressId: phone.sent.id })
+  expect(moved.page.canSend).toBe(false)
+  phone.move('open-points')
+  expect(phone.move('send').presses.filter(press => press.id !== phone.sent.id)).toEqual([])
+  phone.arrive()
+  phone.read()
+  expect(phone.move('read').presses).toEqual([])
+})
+
+test.each([
+  ['nothing', false, []],
+  ['only the answer given since', true, ['Rule 3']],
+])('a second Send that waited until the first one shows as taken sends %s', async (_, isAnswerAdded, names) => {
+  const phone = await sentAndHeld([null, 'Use blue'], 3)
+  phone.move('press-settled', { pressId: phone.sent.id, ...LOST })
+  phone.move('open-points')
+  if (isAnswerAdded) phone.move('point-ok', { name: 'Rule 3' })
+  phone.send()
+  phone.arrive()
+  const due = phone.read().presses.filter(press => press.id !== phone.sent.id)
+  expect(due.map(press => [press.isTaken, Object.keys(JSON.parse(press.text))])).toEqual([[!isAnswerAdded, names]])
 })

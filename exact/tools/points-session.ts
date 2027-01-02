@@ -132,6 +132,7 @@ export function stepped(at: Session, first: UiEvent | null, now: number): { at: 
         row: command.press.id,
         action: command.press.action,
         text: answers,
+        isTaken: false,
       }
     }
   }
