@@ -322,10 +322,11 @@ export async function startPress<S extends Session>(
     const lasts = withRan(r.lasts, rowId, ran?.parts)
     const pressLasts =
       firstSend && deliveryId ? withDeliveryId(lasts, Object.keys(lasts), at, firstSend.text, deliveryId) : lasts
-    const withCommand = (last: LastAction): LastAction => {
+    const withCommand = (id: string, last: LastAction): LastAction => {
       const isMadeByCommand = last.at === at
+      const isHeldAgain = isHeldSend(last) && !isHeldSend(here.lastActions[id])
 
-      return commandId && isMadeByCommand ? { ...last, commandId } : last
+      return commandId && (isMadeByCommand || isHeldAgain) ? { ...last, commandId } : last
     }
     const undoneId = !isPrPress(p) && p.action === 'undo' ? undoneCommand(s, rowId) : undefined
     const next: S = {
@@ -339,7 +340,7 @@ export async function startPress<S extends Session>(
           : r.ledger,
       lastActions: withLasts(
         here.lastActions,
-        Object.fromEntries(Object.entries(pressLasts).map(([id, last]) => [id, withCommand(last)])),
+        Object.fromEntries(Object.entries(pressLasts).map(([id, last]) => [id, withCommand(id, last)])),
         r.drop,
       ),
       told: r.reopenedId ? { ...s.told, closed: s.told.closed.filter(id => id !== r.reopenedId) } : s.told,
