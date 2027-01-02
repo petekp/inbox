@@ -89,6 +89,36 @@ test('Claude closes an item or finding that no longer applies, by the id it read
   await arrive($)
 })
 
+test('in the terminal, a question Claude closes keeps the blank line above its title when it was open, and gains none when it was folded', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.paneState = { isShown: true, isFocused: true }
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({
+    answer: 'Plan ready. 1. Node or Python? 2. Call it greet?',
+    durationMs: 5,
+    isAborted: false,
+    turnId: 't1',
+    reason: 'answer',
+  })
+  await clock.settle()
+  const pane = await $.ui.mount(PANE)
+  const close = (id: string) => $.tool.call({ tool: 'mcp__inbox__close', id, reason: 'no longer applies' } as never)
+  const blankLineAbove = '│\n├─'
+  const textOf = async (key: string) => (await pane.find({ key }))?.text
+
+  expect(await textOf('row-i1')).toContain(blankLineAbove)
+  expect(await textOf('row-i2')).not.toContain('│\n')
+  await close('i2')
+  await clock.settle()
+  expect(await textOf('settled-i2')).toContain('Name the command greet?')
+  expect(await textOf('settled-i2')).not.toContain('│\n')
+  await close('i1')
+  await clock.settle()
+  expect(await textOf('settled-i1')).toContain(blankLineAbove)
+})
+
 test('Dismiss settles a question in place with Undo, which brings it back open and selected, a second close reaches Claude too, the row leaves the list when Undo ends but waits while the person presses on the list, and a message typed while Undo lasts folds the row when Undo ends', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
