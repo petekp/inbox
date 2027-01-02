@@ -152,7 +152,10 @@ export async function nextRecovery(
     if (finished && !isReply) continue
     const state = await inspect(action).catch(() => '')
     if (isFinalState(state)) finished ??= action
-    if (isReply && state === 'submitted') (action.row === 'goal' ? typedGoals : queued).push(queuedReply(action))
+    const isOnItsWay = state === 'submitted'
+    const isUnchecked = state === ''
+    if (isReply && action.row === 'goal' && (isOnItsWay || isUnchecked)) typedGoals.push(queuedReply(action))
+    else if (isReply && isOnItsWay) queued.push(queuedReply(action))
   }
   const action = finished ?? selected
   return {

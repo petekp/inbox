@@ -24,7 +24,7 @@ members App
   derive ownGoalOut = matchingInbox ? goalsOut.filter(g => g.draft == `${selectedSession}:goal`) : []
   derive goalOut = submittedRow == "goal" ? [] : ownGoalOut
   derive isGoalOutShown = ownGoalOut.filter(g => g.text.trim() == inbox.statusTitle).length > 0
-  derive isGoalOut = goalOut.length > 0 and not isGoalOutShown
+  derive isGoalOut = goalOut.length > 0 and not isGoalOutShown and not isCheckFailing
   derive isGoalOutInField = replyIsGoal and goalOut.filter(g => g.draft == replyId and g.revision == activeDraft.revision and g.text == activeDraft.text).length > 0
   derive isGoalOutOver = current(recovery) and not pending(recovery) and recovery.session == selectedSession and goalOut.filter(g => g.id == recovery.id or recovery.typedGoals.map(q => q.id).includes(g.id)).length == 0
   derive isGoalOutDone = ownGoalOut.length > 0 and ((isGoalOutShown and not isGoalOutInField) or (goalOut.length > 0 and isGoalOutOver))
