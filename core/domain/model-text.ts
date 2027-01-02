@@ -14,7 +14,7 @@ Ask in your reply as a direct question and record it in that turn with ${host.re
 
 A finding is something outside the current task worth the user's attention: a bug, risk, missing tests, tech debt, or improvement. Record it with ${host.recordTool} and keep going; fixing waits until asked. Also record workarounds and parts of your change you could not check, stating those in your reply; name any other finding in one sentence (<=20 words).
 
-${host.needsPlanRule ? `${planRule(host.milestonesTool)}\n\n` : ''}Not findings (handle in the task/reply): problems in your change, checks you can run, progress or dropped approaches, and anything only the user can do or decide (record as a question or task).
+${host.needsPlanRule ? `${planRule(host.milestonesTool)}\n\n` : ''}Not findings (handle in the task/reply): problems in your change, checks you could run (run them, or say in your reply that you have not), progress or dropped approaches, and anything only the user can do or decide (record as a question or task).
 
 The latest "inbox:" text beside the user's prompt is the current state with close ids like (close id: i35); anything unlisted is closed. Check it before saying something is open. Never write an id to the user: name items by what they say ("the deploy task").
 
