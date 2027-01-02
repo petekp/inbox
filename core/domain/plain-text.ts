@@ -4,7 +4,7 @@
 import type { Help } from '../../types'
 import { parseInline } from './inline'
 import { linkTarget } from './step-forms'
-import { clipLabel, drawableText } from './text'
+import { clipLabel, drawableText, TERMINAL_CONTROL } from './text'
 
 const LINK_NAME_CHARS = 64
 
@@ -20,6 +20,9 @@ const NUMBERED = /\/(?:pull|issues|merge_requests)\/(\d+)(?=$|[/?#])/
 /** A fenced block with its lines, or a code span. */
 const CODE = /^[ \t]*`{3}[\w-]*[ \t]*\n((?:.*\n)*?)[ \t]*`{3}[ \t]*$\n?|`([^`\n]+)`/gm
 
+/** What keeps its characters while the markers go: code, and a terminal control, whose "[" would read as a link's start. */
+const KEPT_WHOLE = new RegExp(`${CODE.source}|(?:${TERMINAL_CONTROL.source})+`, 'gm')
+
 const FENCE_LINE = /^[ \t]*`{3}[\w-]*[ \t]*(?:\n|$)/gm
 
 /** A bullet or heading marker that starts a line, with words after it, so "* * * * *" and "# of users" stay as written. */
@@ -29,7 +32,7 @@ const LINE_MARKER =
 /** What could read as a marker in code that lost its backticks. */
 const MARKER_CHARS = /[*_~[\]`]|^[ \t]*[-#]/m
 
-/** The first of the private characters that stand for a text's code while its other markers go. */
+/** The first of the private characters that stand for what `KEPT_WHOLE` finds in a text while its markers go. */
 const FIRST_STAND_IN = 0xf0000
 
 /** Whether the row takes a step that opens a link, so the text needs only the link's label. */
@@ -49,8 +52,8 @@ function linkStep(target: string, label: string): Help | null {
  * gets its number, so "Merge the fix?" for #12 and for #13 stay two questions. `written` gives a part's own characters.
  */
 function linkWords(label: string, target: string, written: (part: string) => string, takesLink: TakesLink): string {
-  const plainLabel = plainText(written(label))
-  const address = written(target)
+  const plainLabel = drawableText(plainText(written(label)))
+  const address = drawableText(written(target))
   const step = linkStep(address, plainLabel)
   if (step === null || !takesLink(step)) return address.endsWith(plainLabel) ? target : `${label} (${target})`
   const number = NUMBERED.exec(address)?.[1]
@@ -59,14 +62,16 @@ function linkWords(label: string, target: string, written: (part: string) => str
   return isNumbered ? label : `${label} (#${number})`
 }
 
-/** `text` without the markers outside its code, which stays as written. */
+/** `text` without the markers outside its code and terminal controls, which stay as written. */
 function withoutMarkers(text: string, takesLink: TakesLink): string {
-  const codes: string[] = []
-  const written = (part: string) => part.replace(/\p{Co}/gu, c => codes[(c.codePointAt(0) ?? 0) - FIRST_STAND_IN] ?? c)
+  const kept: string[] = []
+  const written = (part: string) => part.replace(/\p{Co}/gu, c => kept[(c.codePointAt(0) ?? 0) - FIRST_STAND_IN] ?? c)
   const unlinked = text
-    .replace(CODE, code => String.fromCodePoint(FIRST_STAND_IN + codes.push(code) - 1))
+    .replace(KEPT_WHOLE, part => String.fromCodePoint(FIRST_STAND_IN + kept.push(part) - 1))
     .replace(LINK, (whole: string, label: string, target: string) =>
-      label.trim() !== '' && ADDRESS.test(written(target)) ? linkWords(label, target, written, takesLink) : whole,
+      label.trim() !== '' && ADDRESS.test(drawableText(written(target)))
+        ? linkWords(label, target, written, takesLink)
+        : whole,
     )
   const spans = parseInline(unlinked.replace(FENCE_LINE, '').replace(LINE_MARKER, ''))
 
@@ -89,11 +94,12 @@ function withBareCode(text: string): string {
 }
 
 /**
- * `text` without its terminal controls and Markdown markers. The characters inside code survive, and cleaning a clean
- * text changes nothing. A link `takesLink` refuses keeps its address after its label.
+ * `text` without its Markdown markers. The characters inside code survive, and cleaning a clean text changes nothing. A
+ * link `takesLink` refuses keeps its address after its label. Terminal controls stay, since an answer sends an option as
+ * the agent wrote it. `drawableText` drops them where a look draws the text.
  */
 export function plainText(text: string, takesLink: TakesLink = () => false): string {
-  let plain = drawableText(text)
+  let plain = text
   for (;;) {
     const next = withBareCode(withoutMarkers(plain, takesLink))
     if (next === plain || next.trim() === '') return plain
