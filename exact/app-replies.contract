@@ -102,6 +102,7 @@ members App
     focus(replyField)
   action placeCaretAtEnd
     isReplyJustOpened = false
+    caretOf = ""
     isReplyUnseen = not replyIsGoal
     setSelectionRange(replyField, draft.length, draft.length)
   state hasRepliesFailed = false
@@ -176,6 +177,8 @@ members App
     pointsError = ""
   action edit(v: string)
     interaction = interaction + 1
+    // A typed letter takes the place of any selected words.
+    startFromEnd = endFromEnd
     clearHeldReply(replyId)
     if errorSession == selectedSession and errorRow == activeDraft.row
       pressError = ""

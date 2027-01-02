@@ -15,8 +15,8 @@ members App
   derive drawnFieldPlace = isFieldInRow ? `${replyId} ${placeOf(nav.tab == "asks" ? visualFrame.asks : visualFrame.finds, activeDraft.row)}` : ""
   state fieldPlace = ""
   // The new field reports a caret of its own before it takes the old one's.
-  action keepCaret(event: InputEvent)
-    if fieldPlace == drawnFieldPlace and isReplyFocused
+  action keepCaret(field: string, event: InputEvent)
+    if field == replyField and fieldPlace == drawnFieldPlace and isReplyFocused
       caretOf = replyId
       startFromEnd = event.value.length - event.selectionStart
       endFromEnd = event.value.length - event.selectionEnd
