@@ -14,7 +14,7 @@ import { fakeHost } from './session-fake-host'
 import { answered, call, GOAL, holding, LEFT_AT, leftBehind, phases, prompted, statusOf } from './set-milestones-world'
 import { after, MIN } from './status-helpers'
 
-const FOUR = ['Export', 'Import', 'Search', 'Tags']
+const FOUR = ['Export', 'Import', 'Search', 'Tags', 'Docs']
 const fourPlanned = () => call(holding(null), { goal: GOAL, milestones: phases(FOUR) }, MIN).state
 const underWay = () => answered(fourPlanned(), 'NEW: working | CSV export | writing rows\nSERVES: s1 | m1', 2 * MIN)
 
@@ -35,9 +35,10 @@ test('an answer that read before a same-goal set_milestones edit drops stale lin
     {
       milestones: [
         { id: 'm1', name: 'Export', status: 'queued' },
-        { id: 'm2', name: 'Import' },
+        { id: 'm2', name: 'import' },
         { id: 'm3', name: 'Search' },
         { id: 'm4', name: 'Tags renamed' },
+        { id: 'm5', name: 'Docs' },
         { name: 'New phase' },
       ],
     },
@@ -47,10 +48,14 @@ test('an answer that read before a same-goal set_milestones edit drops stale lin
     [
       'SET: m1 | working | stale note',
       'STEP: m1 | agent | Stale step | stale',
+      'MILESTONE: working | Export | stale milestone',
+      'MILESTONE: working | Tags renamed | stale milestone',
       'DONE: m4 | stale',
       'SERVES: s1 | m4',
       'NEXT: m4',
-      'DONE: m5 | stale',
+      'LINK: i1 | m4',
+      'LINK: i2 | m5',
+      'DONE: m6 | stale',
       'DONE: m2 | comes over',
       'DONE: Search | finds notes',
       'NEW: working | Side fix | started',
@@ -60,7 +65,7 @@ test('an answer that read before a same-goal set_milestones edit drops stale lin
     statusOf(edited),
     late,
     4 * MIN,
-    new Set(),
+    new Set(['i1', 'i2']),
     readSetAt,
     null,
     NO_PRS,
@@ -100,12 +105,17 @@ test('an answer that read before a same-goal set_milestones edit drops stale lin
     expect(out?.milestones.find(m => m.id === 'm1')).toMatchObject({ status: 'working', text: '' })
     expect(out?.milestones.find(m => m.id === 'm1')?.step).toBeUndefined()
     expect(out?.milestones.find(m => m.id === 'm4')).toMatchObject({ name: 'Tags renamed', status: 'queued' })
-    expect(out?.milestones.find(m => m.id === 'm5')).toMatchObject({ name: 'New phase', status: 'queued' })
-    expect(out?.milestones.find(m => m.id === 'm2')).toMatchObject({ status: 'done', text: 'comes over' })
+    expect(out?.milestones.find(m => m.id === 'm6')).toMatchObject({ name: 'New phase', status: 'queued' })
+    expect(out?.milestones.find(m => m.id === 'm2')).toMatchObject({
+      name: 'import',
+      status: 'done',
+      text: 'comes over',
+    })
     expect(out?.milestones.find(m => m.id === 'm3')).toMatchObject({ status: 'done', text: 'finds notes' })
     expect(out?.serves).toEqual({ s1: 'm1' })
     expect(out?.subjects.map(s => s.name)).toContain('Side fix')
   }
+  expect(viaApply?.askSubjects).toEqual({ i2: ['m5'] })
   expect(fresh?.milestones.find(m => m.id === 'm1')).toMatchObject({ status: 'working', text: 'resumed' })
 })
 
@@ -166,10 +176,45 @@ test('an answer that read a released plan resumes it when work resumes, and edit
     statusOf(released).milestones,
   )
 
+  const beforeRenameMilestones = statusOf(waiting).milestones
+  const renamedWaiting = call(
+    waiting,
+    {
+      milestones: [
+        { id: 'm1', name: 'Export' },
+        { id: 'm2', name: 'Import' },
+        { id: 'm3', name: 'Search' },
+        { id: 'm4', name: 'Tags renamed' },
+        { id: 'm5', name: 'Docs' },
+      ],
+    },
+    2 * MIN,
+  ).state
+  const staleReleased = ended(prompted(leftBehind(renamedWaiting), LEFT_AT + MIN).state)
+  const staleRAt = statusOf(staleReleased).goal?.releasedSetAt
+  const afterStale = applyStatus(
+    statusOf(staleReleased),
+    parsed('SET: m4 | working | stale resume'),
+    LEFT_AT + 4 * MIN,
+    new Set(),
+    statusOf(staleReleased).goal?.setAt ?? null,
+    null,
+    NO_PRS,
+    null,
+    beforeRenameMilestones,
+  )
+
   expect(resumed?.goal?.source).toBe('agent')
   expect(resumed?.milestones.find(m => m.id === 'm1')?.status).toBe('working')
   expect(editedGoal.goal?.agentSetAt).toBe(MIN)
   expect(afterEdit?.milestones.find(m => m.id === 'm2')).toMatchObject({ status: 'done', text: 'comes over' })
+  expect(staleRAt).toBe(2 * MIN)
+  expect(afterStale?.goal?.releasedSetAt).toBe(staleRAt)
+  expect(afterStale?.milestones.find(m => m.id === 'm4')).toMatchObject({
+    name: 'Tags renamed',
+    status: 'queued',
+    text: '',
+  })
 })
 
 test('askAndWriteStatus passes the milestones it read so stale edits drop while untouched DONE applies', async () => {

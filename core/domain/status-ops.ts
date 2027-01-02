@@ -202,7 +202,7 @@ export function applyOps(
       ? last.milestones
           .filter(m => {
             const was = readById.get(m.id)
-            return was === undefined || was.name !== m.name || was.changedAt !== m.changedAt
+            return was === undefined || nameKey(was.name) !== nameKey(m.name) || was.changedAt !== m.changedAt
           })
           .map(m => m.id)
       : [],
