@@ -209,6 +209,7 @@ code {
 .summary {
   color: var(--muted);
   font-size: 14px;
+  white-space: pre-line;
 }
 .tally {
   color: var(--muted);
@@ -386,6 +387,7 @@ code {
   max-width: 44rem;
   margin-top: 6px;
   color: var(--muted);
+  white-space: pre-line;
 }
 .gallery {
   display: grid;
@@ -430,10 +432,13 @@ code {
   border: 0;
   background: #ffffff;
 }
+.media.is-empty,
 .media.is-link {
   padding: 16px;
-  color: var(--pick);
   overflow-wrap: anywhere;
+}
+.media.is-link {
+  color: var(--pick);
 }
 .shot figcaption {
   display: grid;

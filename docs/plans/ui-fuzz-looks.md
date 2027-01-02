@@ -44,9 +44,9 @@ Not built yet: `vanish` and `plan-order`. The driver sends no agent events, so t
 `fuzzMod` in `fuzz/mod-look.ts` starts a session in `tests/hooks-world.ts`, makes the agent's `record` calls, and mounts the pane in the terminal or desktop look. The pane is 30, 50, 80 or 120 columns wide, with room for every row. On the Asks and Finds tabs it checks:
 
 - `drawn`: the pane draws its tabs. A pane that draws nothing at all was #830, where one control character in a row's text made Claude Code refuse the whole pane.
-- `title`: each recorded row shows the first 8 letters and digits of its title, which a cut title still shows.
+- `title`: each recorded row shows the first 8 letters and digits of its title, which a cut title still shows. In the terminal the rule reads the button that draws an open row's title, without the age at the end of its first line, and the whole of a closed row (#2420). It looks for the title in every row, so a missing title passes when another row's title starts with the same 8 letters.
 - `bad-text` and `raw-escape`: no drawn text holds `NaN`, `undefined` or `[object Object]`, or a control character.
 
-The shrinker drops records. On seeds 1 and 2 with 40 and 150 cases, no generated case fails. A fixed seed in `MOD_SEEDS` (`fuzz/seeds-mod.ts`) holds the escape case of #830, which is closed, so it must pass, and the run fails when it does not. An open issue's seed is expected to fail, and the run fails when it passes. `check.sh` does not run this look, since its fuzz step covers the Herdr look, the omp panel and the row stepper.
+The shrinker drops records. On seeds 1 and 2 with 40 and 150 cases, no generated case fails. The fixed seeds in `MOD_SEEDS` (`fuzz/seeds-mod.ts`) hold the escape case of #830, and the wrapped title, the closed row and the title with a link of #2420. All are closed, so they must pass, and the run fails when one does not. An open issue's seed is expected to fail, and the run fails when it passes. `check.sh` does not run this look, since its fuzz step covers the Herdr look, the omp panel and the row stepper.
 
 The terminal does not glide, and the test engine lays out no pixels, so neither look has motion rules. Desktop pixels need the VM. Plan order in both looks is already checked on the demo by the demo test in `tests/hooks.test.ts`. Next: presses, keys and widths of drawn lines in the terminal.

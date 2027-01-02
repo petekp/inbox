@@ -15,7 +15,7 @@ import type { PointAnswers, PointState } from '../domain/point-answers'
 import { sameText } from '../domain/ask-words'
 import { messages } from '../domain/press-messages'
 import { openPointLabel } from '../domain/point-opens'
-import { isPicture } from '../domain/point-pictures'
+import { isPicture, noPictureText } from '../domain/point-pictures'
 import { actionId } from '../domain/press-labels'
 import type { RowPress } from '../domain/presses'
 import { ANSWER_POINTS } from './action-plan'
@@ -136,7 +136,7 @@ function pointView(
     picture: pictureIn(preview),
     before: before && asWas(before),
     open: openButton(row, s.point, look),
-    noPicture: noPicture ? `No picture: ${noPicture}` : null,
+    noPicture: noPicture ? noPictureText(noPicture) : null,
     mark: markOf(s, isOutdated),
     isSent: answer !== null && !s.isNew,
     comment,

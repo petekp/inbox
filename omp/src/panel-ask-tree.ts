@@ -1,7 +1,8 @@
 import { answersFitLine } from '../../core/view/action-plan'
+import { pointBlocks, pointGapRows } from '../../core/view/point-lines'
 import type { RowPart } from '../../core/view/row-parts'
 import type { Button, Line } from './panel-lines'
-import { visibleLength, withLongWordsBroken, wrapText } from './panel-text'
+import { visibleLength, wrapText } from './panel-text'
 import type { PartAt } from './panel-row-parts'
 import type { Style } from './panel'
 
@@ -12,10 +13,16 @@ export function askTextLines({ row }: Line, partAt: PartAt, width: number, s: St
     if (t === null) return []
     const room = Math.max(10, width - partAt(part) - 1)
 
-    return wrapText(withLongWordsBroken(t, room), room).map(l => ' '.repeat(partAt(part)) + s.dim(l))
+    return wrapText(t, room).map(l => ' '.repeat(partAt(part)) + s.dim(l))
   }
 
-  return [...text('holdsUp', row.noteLine), ...text('context', row.contextLine), ...text('detail', row.pointLines)]
+  const blocks = pointBlocks(row).map(block => text('detail', block))
+  const gapRows = pointGapRows(blocks.map(lines => lines.length))
+  const blank = (rows = 0) => Array<string>(rows).fill('')
+  // omp draws no blank row above the buttons, which would read as the last point's.
+  const points = [...blocks.flatMap((lines, n) => [...blank(gapRows[n]), ...lines]), ...blank(gapRows[0])]
+
+  return [...text('holdsUp', row.noteLine), ...text('context', row.contextLine), ...points]
 }
 
 /** The lines one branch of a row's connector leads to, as they draw from the end of its arm. */

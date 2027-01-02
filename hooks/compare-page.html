@@ -255,6 +255,7 @@
       .summary {
         color: var(--muted);
         font-size: 14px;
+        white-space: pre-line;
       }
       .tally {
         color: var(--muted);
@@ -432,6 +433,7 @@
         max-width: 44rem;
         margin-top: 6px;
         color: var(--muted);
+        white-space: pre-line;
       }
       .gallery {
         display: grid;
@@ -476,10 +478,13 @@
         border: 0;
         background: #ffffff;
       }
+      .media.is-empty,
       .media.is-link {
         padding: 16px;
-        color: var(--pick);
         overflow-wrap: anywhere;
+      }
+      .media.is-link {
+        color: var(--pick);
       }
       .shot figcaption {
         display: grid;
@@ -831,7 +836,8 @@
           const preview = choice.preview || choice.elsewhere
           if (!preview) return h('div', { class: 'media is-empty' }, 'No preview')
           const url = previewUrl(choice)
-          const name = preview.split('/').pop() || preview
+          const isWebLink = /^https:\/\//i.test(preview)
+          const name = isWebLink ? preview : preview.split('/').pop() || preview
           if (!url) return h('div', { class: 'media is-empty' }, name)
           const alt = `Preview of ${choice.name}`
           if (IMAGE_FILE.test(preview))
