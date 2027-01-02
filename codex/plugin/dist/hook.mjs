@@ -94,7 +94,7 @@ async function ancestorCodex(exec, startPid) {
     const match = r && r.code === 0 ? /^\s*(\d+)\s+(.+?)\s*$/.exec(r.stdout) : null;
     const [, parent, command] = match ?? [];
     if (!parent || !command) return null;
-    if (/^\/(.*\/)?codex$/.test(command)) return { pid, cli: command };
+    if (/^(\/(.*\/)?)?codex$/.test(command)) return { pid, cli: command.startsWith("/") ? command : null };
     pid = Number(parent);
   }
   return null;
