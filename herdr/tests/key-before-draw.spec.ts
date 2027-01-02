@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, setSystemTime, test } from 'bun:test'
 
 import { SETTLED_MS } from '../../core/view/timing'
 import { isKeyStop, type Block, type RowBlock } from '../src/blocks'
+import { showEveryOther } from './agents'
 import { NOW } from './fixtures'
 import { focusTerminal, setExtraTerminals, writtenFiles } from './gpui-stand-in'
 import { PAGES, drawn, nodeIn, openAsFirstShown, openOn, pressesSent, type PageOn, type Panel } from './stopped-draws'
@@ -55,6 +56,8 @@ const SHOWN = [
 for (const { name, on, idOf, open } of SHOWN) {
   test(`an answer key right after j on ${name} answers nothing until the new row shows`, async () => {
     const panel = await openAtFirstRow(on, open)
+    showEveryOther(panel)
+    drawnLater(panel)
     pressAll(panel, ['j', 'b'])
     await panel.settle()
     expect(pressesSent()).toEqual([])

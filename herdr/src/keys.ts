@@ -3,6 +3,7 @@ import { COLLAPSE_KEY, FOLD_ALL_KEY, HERE_KEY, UNDO_KEY } from '../../core/view/
 import { shownTabs, type ShownTab } from '../../core/view/tabs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import { isKeyStop, type Block, type Button, type RowBlock } from './blocks'
+import { moreId } from './control-lines'
 import { isLockable } from './row-lock'
 
 /** A tab as the keys see it. */
@@ -48,7 +49,8 @@ const event = (e: UiEvent): KeyMove => ({ is: 'event', event: e })
  * ?, backspace and escape do anything, and each closes it. A key that acts on a row does nothing while `isBehind` says
  * the screen shows something else than `blocks` holds for it, or lacks a move the person made. One for the selected row
  * or header shows it instead while `isOutOfView` says it is out of the list's window. So does a key that answers, sends
- * or settles while its own button is out of it, so nobody sends an answer they can't see.
+ * or settles while its own button is out of it, so nobody sends an answer they can't see. For a
+ * button that waits behind "Something else", that one is the one to see.
  */
 export function keyMove(
   key: string,
@@ -100,9 +102,10 @@ export function keyMove(
   const pressedOf = (buttons: readonly Button[]) => buttons.find(b => b.hotkey === key && !b.isOut)
   const pressed = pressedOf(selected?.buttons ?? [])
   if (selected && pressed) {
-    const isUnseen = isLockable(pressed) && !isBehind(selected.id) && isOutOfView(selected.id, pressed)
+    const shown = pressed.isFolded ? selected.buttons.find(b => b.id === moreId(selected.id)) : pressed
+    const isUnseen = isLockable(pressed) && !isBehind(selected.id) && isOutOfView(selected.id, shown ?? pressed)
     return isUnseen
-      ? { is: 'show-button', button: pressed, rowId: selected.id }
+      ? { is: 'show-button', button: shown ?? pressed, rowId: selected.id }
       : onShown(selected, { is: 'press', button: pressed, rowId: selected.id })
   }
   const line = blocks.find(b => pressedOf(lineButtons(b)))

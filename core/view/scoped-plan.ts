@@ -2,12 +2,12 @@ import type { NamedSession } from '../domain/named-session'
 import { prPageOf } from '../domain/forge'
 import type { SummaryAsk, SummaryRowFeedback } from '../domain/session-tree'
 import type { RowPress } from '../domain/presses'
-import { ACTION_KEYS, ANSWER_POINTS, CHOICE_KEYS, answerRowOf, isOptionFolded, type AnswerRow } from './action-plan'
+import { ACTION_KEYS, ANSWER_POINTS, CHOICE_KEYS, isOptionFolded } from './action-plan'
 import { connectorOf, type Connector } from './row-parts'
 import { PR_MARKS, QUESTION_MARK, TASK_MARK, WAITS_ON_YOU_MARK } from './help'
 import { openPrLabel, type PrPress } from './pr-press'
 import { fixLabel } from './feedback'
-import { ROW_COPY, actionLabel, allRows, answerDescriptionOf, optionNote, type ActionIcon, type RowView } from './rows'
+import { ROW_COPY, actionLabel, allRows, type ActionIcon, type RowView } from './rows'
 import type { ScopedAskRow, ScopedFindingRow, ScopedPrRow } from './scoped-view'
 import type { SessionView } from './session-view'
 import type { PressKind } from '../../types'
@@ -235,22 +235,6 @@ export function scopedConnector(row: ScopedAskRow, isAllShown: boolean): Connect
   return kind === 'question' || kind === 'task'
     ? connectorOf(kind, shownOptions(scopedAskOptions(row), isAllShown).length)
     : null
-}
-
-/**
- * What a question's tree draws for its answers, in the order `scopedAskButtons` gives them: each one's note, or null, and
- * whether they may share a line, as `rowKeyPlan` gives both for a row of the session's own page. Null for an ask with
- * no answers, and for a task, whose results share lines on its connector. `isAllShown` is as in `scopedAskButtons`.
- */
-export function scopedAnswerTree(
-  row: ScopedAskRow,
-  isAllShown: boolean,
-): { notes: (string | null)[]; answerRow: AnswerRow | null } | null {
-  const options = shownOptions(scopedAskOptions(row), isAllShown)
-  if (scopedConnector(row, isAllShown) !== 'answers') return null
-  const described = options.map(option => answerDescriptionOf(row.ask, option))
-
-  return { notes: described.map(optionNote), answerRow: answerRowOf(described) }
 }
 
 const shownOptions = (options: readonly string[], isAllShown: boolean): string[] =>

@@ -19,6 +19,7 @@ const {
   TEXT_PILL_PAD_X,
 } = await import('../src/paint-theme')
 const { PAGE_ARROW_W } = await import('../src/paint-chevron')
+const { FILL_PAD } = await import('../src/paint-frame')
 
 const CAPITAL_SHARE = 0.71
 const ABOVE_CAPITALS = (LINE_HEIGHT - CAPITAL_SHARE * TEXT) / 2
@@ -206,7 +207,7 @@ function lineFaults(b: Boxed, lines: Lines[]): string[][] {
     lines.filter(isOwn).every(l => differ(at, isFramed ? l.frame : l.fill))
   const fromStep = b.left === null ? null : b.left - b.nested
   const isWide = b.right !== null && b.right < EDGE
-  const isTextButton = isButton(b.node) && start === less(b.left, -TEXT_PILL_PAD_X)
+  const isTextButton = isButton(b.node) && [TEXT_PILL_PAD_X, FILL_PAD].some(pad => start === less(b.left, -pad))
   if (
     fromStep !== null &&
     !isPill &&

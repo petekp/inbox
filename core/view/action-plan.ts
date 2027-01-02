@@ -415,7 +415,7 @@ type ActionSpacing = { width: number; gap: number; separator: number }
  */
 export type AnswerRow = { recLine: string | null }
 
-export function answerRowOf(described: readonly (AnswerDescription | null | undefined)[]): AnswerRow | null {
+function answerRowOf(described: readonly (AnswerDescription | null | undefined)[]): AnswerRow | null {
   if (described.length < 2) return null
   let recLine: string | null = null
   for (const detail of described) {

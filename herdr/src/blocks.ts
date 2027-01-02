@@ -13,7 +13,8 @@ import type { NameLevel, StatusAskRow, TextLevel } from '../../core/view/status-
 import type { EmptyTab, EmptyText } from '../../core/view/empty-tab'
 import type { ShownTab } from '../../core/view/tabs'
 import type { RowFrom } from '../../core/view/scoped-from'
-import type { Connector, RowPart } from '../../core/view/row-parts'
+import type { RowPart } from '../../core/view/row-parts'
+import type { ControlRole } from '../../core/view/row-controls'
 import { withWholeFlags } from '../../core/domain/text'
 import type { LineBlock, NoteBlock } from './note-block'
 import type { PointsEvent } from '../../core/view/ui-controller-types'
@@ -48,8 +49,15 @@ export type Tone =
 
 export type Mark = { text: string; tone: Tone; isRunning: boolean }
 
-/** A change to what the look shows, which no host sees: an unfold, opening a tab at a row, or Help. */
-export type ViewChange = { showOptions: string } | { toggleFold: string } | { showRow: { tab: Tab; id: string } }
+/** A change to what the look shows, which no host sees: an unfold, a row put off for later, opening a tab at a row, or Help. */
+export type ViewChange =
+  | { showOptions: readonly OptionsShown[] }
+  | { putOff: string }
+  | { toggleFold: string }
+  | { showRow: { tab: Tab; id: string } }
+
+/** Whether the part of a row named `id` shows, which its buttons fold and open: a row's id, or its `reasonsId`. */
+export type OptionsShown = { id: string; isShown: boolean }
 
 /**
  * What a button does. `press` goes to the host in a press file. `effects` are what the press opens, copies or
@@ -85,8 +93,10 @@ export type Button = {
   does: Does
   /** A follow-up, which a row draws in one group after its other buttons, so the group wraps to the next line as a unit. */
   isFollowUp?: true
-  /** An answer, or a task's step or result, which the row's connector draws in its place, so its button line leaves it out. */
-  isOption?: true
+  /** What it does for the person, which says where its row puts it (`controlLines`). */
+  role?: ControlRole
+  /** It waits behind "Something else", where no line of its row draws it. */
+  isFolded?: true
   /** A step that opens something, whose label a ↗ follows. */
   isOpening?: true
   /**
@@ -101,11 +111,6 @@ export type Button = {
    * its label does not move what is around it.
    */
   labels?: string[]
-  /**
-   * A recommended answer's label without the "(recommended)" `label` adds. The button draws it where `label` would not
-   * fit on one line, and its fill alone marks the recommendation.
-   */
-  unmarkedLabel?: string
   /** What ends a label of one line. A narrow line cuts `label` before it. */
   labelEnd?: string
 }
@@ -153,8 +158,9 @@ export type BodyLine = {
   /** `text` as the words of its inline Markdown, which the line draws in place of `text`. */
   words?: StyledWord[]
   tone: Tone
-  isOptionNote?: true
+  /** The line draws the row's buttons of these ids, and the one of `endId` at its right end, in place of text. */
   optionIds?: string[]
+  endId?: string
   /** On the line under an open row's title: what it says first, and where the row came from. */
   from?: RowFrom & { lead: string | null }
 }
@@ -162,7 +168,7 @@ export type BodyLine = {
 /** The parts of a row the look draws as lines under its title. A PR row's lines are its `prText`. */
 type BodyPart = Extract<
   RowPart,
-  'command' | 'holdsUp' | 'context' | 'detail' | 'prText' | 'file' | 'answer' | 'note' | 'answers' | 'reason'
+  'command' | 'holdsUp' | 'context' | 'detail' | 'prText' | 'file' | 'answerLine' | 'buttons' | 'reason'
 >
 
 export type RowBlock = {
@@ -202,9 +208,17 @@ export type RowBlock = {
   /**
    * Shown once the row has closed, until it folds. `labelMark` is an icon before the label, in a row that draws none before
    * its title. `markTint` is the tone its mark takes until it fades, or null for a
-   * mark that takes none, as a dismissed row's. `keepsUndoSpace` as `SettledState` says.
+   * mark that takes none, as a dismissed row's. `keepsUndoSpace` as `SettledState` says. With `asked`, the label takes
+   * the title's line, and `asked` follows it there, or nothing when the label already says it.
    */
-  settled: { label: string; labelMark?: string; markTint: 'done' | null; at: number; keepsUndoSpace: boolean } | null
+  settled: {
+    label: string
+    labelMark?: string
+    markTint: 'done' | null
+    at: number
+    keepsUndoSpace: boolean
+    asked?: string | null
+  } | null
   isDim: boolean
   /** Whether the person can select it to see its body and buttons. */
   isSelectable: boolean
@@ -213,20 +227,11 @@ export type RowBlock = {
   isCollapsed?: true
   /**
    * The row's lines under its title, each tagged with the part of the row it draws, which places it `partGap` under the
-   * part above. `isOptionNote` indents an option's note to its button's label. `lead` is an option's label, drawn in the
-   * foreground color before `text`, which takes `tone`. `optionIds` draws the row's option buttons of those ids in place
-   * of text, side by side on lines that wrap, each line on a branch of the row's connector.
+   * part above. `lead` is an answer's name, drawn in the foreground color before `text`, which takes `tone`.
    */
   body: BodyLine[]
   buttons: Button[]
-  /** What the open row's connector leads to. A row without it draws every part at its title's edge. */
-  connector?: NonNullable<Connector>
-  /**
-   * Set when the row's answers may sit side by side, as `rowKeyPlan` offers it: the answers' button ids, and the
-   * recommendation's reason, which goes on one line under them. The paint draws them so when they fit the row.
-   */
-  sideBySide?: { optionIds: string[]; recLine: string | null }
-  /** The open reply field, in place of the buttons, or null. */
+  /** The open reply field, in place of the row's last line of buttons, or null. */
   field: Field | null
   /** An open row's stopped warning, from `stoppedWarningOf`, drawn above its answers, else above its buttons. */
   warning?: string
@@ -243,7 +248,7 @@ export type RowBlock = {
   isLineSwapped?: true
   /** The status waits while the line it takes the place of, drawn as `heldLine`, fades out. */
   isLineWaiting?: true
-  /** The lines the open row added to its body, as "All N options" does, and when, while their box still opens. */
+  /** The lines the open row added to its body, as "Something else" does, and when, while their box still opens. */
   addedLines?: AddedLines
   /** The lines the open row dropped from its body, while they fade out and their box shuts. */
   droppedLines?: DroppedLines
@@ -264,6 +269,9 @@ export const isKeyStop = (b: Block): b is RowBlock | WorkBlock => isPressableWor
 /** The id of the block the look shows as selected, or null. */
 export const selectedIn = (blocks: readonly Block[]): string | null =>
   blocks.find(b => 'isSelected' in b && b.isSelected)?.id ?? null
+
+/** Whether a row's title line gives the person's answer in place of its title. */
+export const isAnswerLine = (b: Block | undefined): boolean => b?.kind === 'row' && b.settled?.asked !== undefined
 
 export const isSettledRow = (b: Block | undefined): boolean => b?.kind === 'row' && b.settled !== null
 

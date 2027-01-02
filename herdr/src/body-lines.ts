@@ -1,6 +1,6 @@
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { isOpenRow } from './blocks'
-import type { Block, BodyLine, RowBlock } from './blocks'
+import type { Block, BodyLine, Button, RowBlock } from './blocks'
 import { HOLD_MS, NEXT_FRAME_MS } from './block-glide'
 import { addedId, addedLinesId, droppedId } from './heights'
 import type { Sizes } from './heights'
@@ -8,8 +8,11 @@ import type { Sizes } from './heights'
 /** A run of body lines a row added, by `bodyKey`, and when. */
 export type AddedLines = { keys: string[]; at: number; cameAt: number }
 
-/** A run of body lines a row dropped, where they were in its body, the keys of the lines it kept, and when. */
-export type DroppedLines = { lines: BodyLine[]; at: number; keys: string[]; leftAt: number }
+/** A run of body lines a row dropped, where they were in its body, the buttons they draw, the keys of the lines it kept, and when. */
+export type DroppedLines = { lines: BodyLine[]; buttons: Button[]; at: number; keys: string[]; leftAt: number }
+
+/** An open row's body as a draw leaves it for the next one to compare with. */
+export type DrawnBody = Pick<RowBlock, 'body' | 'buttons'> & { hasField: boolean }
 
 /** How long a status that comes above a row's buttons takes to come: its box opening, then the line fading in. */
 export const LINE_COMES_MS = NEXT_FRAME_MS + HEIGHT_SETTLE_MS
@@ -35,7 +38,7 @@ export function addedAt(keys: string[], added: AddedLines): number {
 
 /**
  * The lines an open row added to its body at `now`, after `was`, given the keys of the body lines it drew last, `last`,
- * and now, `keys`: one run of new lines between the lines it kept, as the options "All N options" adds or the context
+ * and now, `keys`: one run of new lines between the lines it kept, as the lines "Something else" adds or the context
  * a question asked again adds, while their box opens. A draw that takes heights at once draws them at rest.
  */
 function stepAdded(
@@ -59,49 +62,51 @@ function stepAdded(
 /**
  * The lines an open row dropped from its body at `now`, after `was`, given the body lines it drew last, `last`, and
  * the keys of its lines now, `keys`: one run of lines between the lines it kept, as the line a question holds up that
- * goes when the agent closes it while its Reply field is open. Answers draw the row's own buttons, which go with them,
- * so a run that holds one is not kept. A draw that takes heights at once draws none.
+ * goes when the agent closes it while its Reply field is open, or the lines "Show less" folds. A draw that takes heights
+ * at once draws none.
  */
 function stepDropped(
   was: DroppedLines | undefined,
-  last: BodyLine[] | undefined,
+  last: DrawnBody | undefined,
   keys: string[],
   now: number,
   isAtOnce: boolean,
 ): DroppedLines | null {
   if (isAtOnce) return null
   if (was && now < was.leftAt + DROPPED_MS && was.keys.join('\n') === keys.join('\n')) return was
-  if (last === undefined || keys.length >= last.length) return null
-  const lastKeys = last.map(bodyKey)
+  if (last === undefined || keys.length >= last.body.length) return null
+  const lastKeys = last.body.map(bodyKey)
   let head = 0
   while (head < keys.length && keys[head] === lastKeys[head]) head++
   let tail = 0
   while (tail < keys.length - head && keys[keys.length - 1 - tail] === lastKeys[lastKeys.length - 1 - tail]) tail++
 
-  const lines = last.slice(head, last.length - tail)
-  const isPlain = lines.every(l => l.optionIds === undefined && !l.isOptionNote)
+  if (head + tail < keys.length) return null
+  const lines = last.body.slice(head, last.body.length - tail)
 
-  return head + tail < keys.length || !isPlain ? null : { lines, at: head, keys, leftAt: now }
+  return { lines, buttons: last.buttons, at: head, keys, leftAt: now }
 }
 
 /**
  * The blocks with the lines each open row added or dropped, as `stepAdded` and `stepDropped` give them, and each open
  * row's body lines to compare the next draw with. Added lines open a box of their own, so the buttons under them glide
  * down as the row's box grows. Dropped lines fade out while their box holds, then the box shuts, so the lines under
- * them glide up.
+ * them glide up. Lines that come or go with the text field, which takes the place of a line of buttons, do so at once.
  */
 export function stepBodies(blocks: Block[], last: Bodies, now: number, isAtOnce: boolean) {
-  const bodies = new Map<string, BodyLine[]>()
+  const bodies = new Map<string, DrawnBody>()
   const added = new Map<string, AddedLines>()
   const dropped = new Map<string, DroppedLines>()
   const shown = blocks.map((b): Block => {
     if (b.kind !== 'row' || !isOpenRow(b) || !hasActions(b)) return b
     const keys = b.body.map(bodyKey)
-    const lastLines = last.bodies.get(b.id)
-    bodies.set(b.id, b.body)
-    const d = stepDropped(last.dropped.get(b.id), lastLines, keys, now, isAtOnce)
+    const lastBody = last.bodies.get(b.id)
+    const hasField = b.field !== null
+    bodies.set(b.id, { body: b.body, buttons: b.buttons, hasField })
+    const comesAtOnce = isAtOnce || (lastBody !== undefined && lastBody.hasField !== hasField)
+    const d = stepDropped(last.dropped.get(b.id), lastBody, keys, now, comesAtOnce)
     if (d) return (dropped.set(b.id, d), { ...b, droppedLines: d })
-    const a = stepAdded(last.added.get(b.id), lastLines?.map(bodyKey), keys, now, isAtOnce)
+    const a = stepAdded(last.added.get(b.id), lastBody?.body.map(bodyKey), keys, now, comesAtOnce)
     if (a) added.set(b.id, a)
     return a ? { ...b, addedLines: a } : b
   })
@@ -134,7 +139,7 @@ export function withDropped(r: RowBlock, lines: BodyLine[]): BodyLine[] {
 
 /** What `stepBodies` steps from: each open row's body lines as last drawn, and the lines it added or dropped. */
 type Bodies = {
-  bodies: ReadonlyMap<string, BodyLine[]>
+  bodies: ReadonlyMap<string, DrawnBody>
   added: ReadonlyMap<string, AddedLines>
   dropped: ReadonlyMap<string, DroppedLines>
 }

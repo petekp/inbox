@@ -2,6 +2,7 @@ import { ENTER_FADE_MS, FAINT_OPACITY, LEAVE_FADE_MS, enterDelayMs } from '../..
 import type { Color, Element } from 'gpui-kit'
 import { div } from 'gpui-kit'
 import { v_flex } from 'gpui-base'
+import { isAnswerLine } from './blocks'
 import type { BodyLine, RowBlock, Tone } from './blocks'
 import { HOLD_MS } from './block-glide'
 import { isStatusUnder } from './held-line'
@@ -22,7 +23,6 @@ import { HEIGHT_SPRING } from '../../core/view/springs'
 import { sizeEl, springBox } from './paint-space'
 import type { RowMotion } from './motion'
 import { boxOpensAt, buttonsEl, fadedLabel, fadeEl } from './paint-parts'
-import { partX } from './row-columns'
 import type { RowColumns } from './row-columns'
 import { LINE_LEADING_PT } from '../../core/view/layout'
 import { settledLabelBoxId, settledLabelHeight, settledLabelId } from './settled-label'
@@ -47,9 +47,9 @@ type TitleLine = {
   isStatus?: true
 }
 
-/** The lines a row's form draws between its title and its panel: its settled label, a status after the title, its held line. */
+/** The lines a row's form draws between its title and its panel: its settled label when its title's line does not have it, a status after the title, its held line. */
 const linesOf = (r: RowBlock, p: Paint): TitleLine[] => [
-  ...(r.settled
+  ...(r.settled && !isAnswerLine(r)
     ? [{ text: r.settled.label, labelMark: r.settled.labelMark, tone: 'muted' as const, color: null }]
     : []),
   ...(r.feedback && !isStatusUnder(r) && !r.isLineWaiting
@@ -91,7 +91,7 @@ export function undoLineEls(shown: RowBlock, m: RowMotion | undefined, p: Paint,
   const wordsAt = left?.wordsAt ?? undoWordsAt(shown)
   const isShut = left !== null && isUndoShut(left, p.now)
   const line = springBox(`fit ${id}`, isShut ? 0 : UNDO_LINE_H)
-    .child(buttonsEl([button], p, partX('titleStatus', x) + wordsAt, isInert, UNDO_GAP))
+    .child(buttonsEl([button], p, x.text + wordsAt, isInert, UNDO_GAP))
     .child(div().h(LINE_LEADING_PT))
 
   return [sizeEl(id, p, line)]
@@ -120,7 +120,7 @@ export function titleLineEls(
   withPanel: (el: Element) => Element,
 ): { lines: Element[]; over: Element[] } {
   const drawn = (l: TitleLine, n: number, isFadeStopped = false) => {
-    if (n === 0 && shown === r && r.settled) return settledLabelEl(r, l, m, p, lineEl)
+    if (n === 0 && shown === r && r.settled && !isAnswerLine(r)) return settledLabelEl(r, l, m, p, lineEl)
     const el = lineEl(l, n).id(statusLineId(r.id, n))
     return leavingEl(r, l, el, n, p, isFadeStopped)
   }

@@ -22,6 +22,7 @@ const FADE_PREFIXES = [
   'card ',
   'bright ',
   'lead words ',
+  'title words ',
   BUTTON_FADE,
 ]
 const FADE_ID = new RegExp(`^(?:${FADE_PREFIXES.join('|')})`)

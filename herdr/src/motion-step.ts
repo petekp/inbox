@@ -9,7 +9,7 @@ import { HOLD_MS, NEXT_FRAME_MS, glideOf, stopFade } from './block-glide'
 import { aimSpace, spaceFadesAt } from './panel-space'
 import { closingFormOf, isPanelFaint, panelFadeFromOf, panelOf, panelPressOf, stepPanel } from './panel-steps'
 import { isReshaped } from './reshape-hold'
-import { choiceTitleHeldUntil, stepTitle, titleMotion } from './title-motion'
+import { choiceTitleHeldUntil, stepTitle, titleGrowsMs, titleMotion } from './title-motion'
 import { pushUnder, stepRowLabel, stepUnder, underFadesAt, underId, underMotion, underPushMs } from './under-line'
 import { prTailMotion, stepPrStatus, stepPrTail } from './pr-status'
 import { pressSwap, stepSwap, swapHoldsUntil, swapMotion, swapPanelSteps, takeSwap, waitSwap } from './form-swap'
@@ -172,7 +172,8 @@ export function stepTrackedBlock(
   const isPressedFaint = isPanelPressed && isPanelFaint({ track, panelSteps: stepped }, now)
   const isUnderWithPanel = isPressedFaint && (underAt === null || (stepped?.at(-1)?.at ?? now) >= underAt)
   const underNow = underMotion(under, now)
-  const waited = pressSwap(waitSwap(swap, restSpace, rest, now), isPressedFaint, now)
+  const titleMs = swap?.isTitleSwapped ? titleGrowsMs(titleRestOf(swap.from, sizes), titleRestOf(block, sizes)) : 0
+  const waited = pressSwap(waitSwap(swap, restSpace, rest, now, titleMs), isPressedFaint, now)
   const swapPanel = isPanelPressed ? null : swapPanelSteps(track, waited, now)
   const panelSteps = swapPanel?.steps ?? stepped
   const panelStep = panelSteps?.findLast(step => step.at <= now) ?? null

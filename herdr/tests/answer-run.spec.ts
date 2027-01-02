@@ -32,7 +32,7 @@ beforeEach(startedAfresh)
 const SETTLED_FRAMES = 60
 const CANCEL_GONE_FRAMES = 480
 const READING_FRAMES = 180
-const ANSWER = 'Leave it gone (recommended)'
+const ANSWER = 'Leave it gone'
 
 const names = (prefix: string, count: number) => Array.from({ length: count }, (_, i) => `${prefix}${i + 1}`)
 const NINE = names('n', 9)
@@ -326,7 +326,7 @@ const answeredFive = async (height = 400) => {
 const spread = (tops: readonly number[]) => Math.max(...tops) - Math.min(...tops)
 
 test('the open question holds still when the lines above it change long after it opened', async () => {
-  const { panel, list } = await answeredFive()
+  const { panel, list } = await answeredFive(340)
   const tops: number[] = []
   for (let i = 0; i < CANCEL_GONE_FRAMES; i += 1) {
     list.point()
@@ -378,9 +378,8 @@ test.each([
 test.each([0, -40])(
   'a typed reply sent after a scroll of %i brings the next question into view, where it stays',
   async by => {
-    const { panel, list, openRow } = await answeredFive()
-    panel.click(buttonOn(panel, idOf(HERE, 'n6'), 'Reply'))
-    await list.frames(SETTLED_FRAMES)
+    const { panel, list, openRow, press } = await answeredFive(340)
+    await press('t')
     const state = panel.panel.input?.state
     if (!state) throw new Error('no reply is open')
     typeIn(state, 'Ship it')

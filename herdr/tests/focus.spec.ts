@@ -17,14 +17,15 @@ const idsOf = (root: Painted, prefix: string) =>
 
 const byId = (root: Painted, id: string) => allOf(root).find(n => n.id === id)
 
-function openRowWithReply(panel: Awaited<ReturnType<typeof openPanel>>, isConnected = true): string {
+function openRowWithReply(panel: Awaited<ReturnType<typeof openPanel>>, hasAnswers = true): string {
   const isKind = (id: string) =>
     panel.panel.drawn.blocks.some(
-      b => b.kind === 'row' && `row ${b.id}` === id && (b.connector !== undefined) === isConnected,
+      b => b.kind === 'row' && `row ${b.id}` === id && b.buttons.some(k => k.role === 'answer') === hasAnswers,
     )
   const offersReply = (id: string) => allOf(byId(panel.paint(), id)!).some(n => n.label === 'Reply')
 
   return idsOf(panel.paint(), 'row ').find(id => {
+    panel.run([{ type: 'show-options', id: id.replace(/^row /, ''), isShown: true }])
     if (!offersReply(id)) panel.click(byId(panel.paint(), id)!)
     return offersReply(id) && isKind(id)
   })!
@@ -248,7 +249,7 @@ test('a click anywhere on an open row folds it, except on or just beside its but
   const answerOf = () => {
     for (const block of panel.panel.drawn.blocks) {
       if (block.kind !== 'row') continue
-      const option = block.buttons.find(b => b.isOption)
+      const option = block.buttons.find(b => b.role === 'answer')
       if (option !== undefined) return { id: `row ${block.id}`, buttonId: option.id }
     }
     throw new Error('no row with answers')

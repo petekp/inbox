@@ -68,8 +68,12 @@ function placesAtRest(items: readonly ListItem[], isGoing: (id: string) => boole
 }
 
 /** The button that gives a row's main answer: the recommended one, else the first, else the first that acts. */
-const mainButton = ({ buttons }: RowBlock): Button | undefined =>
-  buttons.find(b => b.unmarkedLabel !== undefined) ?? buttons.find(b => b.isOption) ?? buttons[0]
+function mainButton({ buttons }: RowBlock): Button | undefined {
+  const shown = buttons.filter(b => !b.isFolded)
+  const answers = shown.filter(b => b.role === 'answer')
+
+  return answers.find(b => b.emphasis === 'primary') ?? answers[0] ?? shown[0]
+}
 
 /** Whether a press of `button` goes out with no Cancel, as a PR's Resolve conflicts does, so it must not come up under the pointer. */
 const hasNoCancel = (button: Button | undefined): boolean =>

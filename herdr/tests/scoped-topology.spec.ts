@@ -364,7 +364,12 @@ test('an open row of another session names it on the line under its title, with 
     )
   const asksDraw = drawOn('needsYou')
   const askRow = asksDraw.blocks.find(b => b.kind === 'row')
-  expect(askRow?.kind === 'row' ? askRow.buttons.map(b => b.label) : []).toEqual(['Reply', 'Dismiss'])
+  expect(askRow?.kind === 'row' ? askRow.buttons.map(b => b.label) : []).toEqual([
+    'Reply',
+    'Something else',
+    'Later',
+    'Dismiss',
+  ])
   const askFrom = askRow?.kind === 'row' ? askRow.body.find(l => l.from)?.from : undefined
   expect([askFrom?.name, askFrom?.agent, askFrom?.machine]).toEqual(['Worker', null, null])
 
@@ -375,6 +380,7 @@ test('an open row of another session names it on the line under its title, with 
   expect(findRow?.kind === 'row' ? findRow.body.map(l => l.text) : []).toEqual([
     'Worker',
     'Observed during tree audit.',
+    '',
   ])
   expect(findRow?.kind === 'row' ? findRow.buttons.map(b => [b.label, b.hotkey ?? null]) : []).toEqual([
     ['Fix', 'a'],

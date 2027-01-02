@@ -7,7 +7,7 @@ import { SETTLED_MS } from '../../core/view/timing'
 import type { QueueIo } from '../src/queue-io'
 import { PressQueue } from '../src/press-queue'
 import { GIVE_UP_MS, NEVER_STARTED, besideUnsent, neverStartedLine } from '../src/out'
-import { toAll, toTab } from './agents'
+import { showEveryOther, toAll, toTab } from './agents'
 import { fakeIo, opts, rowId, target } from './queue-fixtures'
 import { PAGES, buttonIn, nodeIn, openOn, sessionOf, type PageOn, type Panel } from './stopped-draws'
 import {
@@ -38,6 +38,7 @@ async function withStoppedReply(on: PageOn, row: string, stop: (typeof STOPS)[st
   if (row.endsWith('/d23')) toTab(panel, 'findings')
   if (rowAt(panel) !== row) panel.click(nodeIn(panel.paint(), n => n.id === `row ${row}`, row))
   await pass(panel, SETTLED_MS)
+  showEveryOther(panel)
   await openReply(panel, row)
   const root = panel.paint()
   wrapSend(queueOf(panel), stop)

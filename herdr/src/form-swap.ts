@@ -9,7 +9,7 @@ import {
 } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
 import type { RowTrack } from '../../core/view/row-motion'
-import { isOpenRow, isSettledRow } from './blocks'
+import { isAnswerLine, isOpenRow, isSettledRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
 import { isBackTo } from './form-back'
 import { NEXT_FRAME_MS } from './block-glide'
@@ -22,7 +22,8 @@ import type { PanelStep } from './panel-steps'
  * A row's change between its settled form and another, as it settles or as Undo brings it back. `from` is the form it
  * leaves, as last drawn, and `fromShown` the opacity its lines under the title showed then: less than 1 when a change
  * before this one had not yet shown them whole. Those lines, its mark when `isMarkFaded` says one form has a mark and
- * the other none, and its age when `isAgeSwapped` says their ages differ, fade out from the draw after `since`, while
+ * the other none, its age when `isAgeSwapped` says their ages differ, and its title when `isTitleSwapped` says one form
+ * has the person's answer on that line, fade out from the draw after `since`, while
  * the row's height holds, until `showsAt`: once they show under `FAINT_OPACITY`, counted from `leftAt`, the draw that
  * gave them that fade, or from the draw after `since` until that draw comes. `isSettled` is the form the row goes to. A
  * mark that turns into another takes its new form in the draw at `inAt`, with no fade, as the Codex tab's mark does, so
@@ -46,6 +47,7 @@ export type FormSwap = {
   isSettled: boolean
   isMarkFaded: boolean
   isAgeSwapped: boolean
+  isTitleSwapped: boolean
   since: number
   showsAt: number
   leftAt: number | null
@@ -61,7 +63,7 @@ export type FormSwap = {
 }
 
 /**
- * How a row's lines under its title, and its mark and age when `isMarkFaded` and `isAgeSwapped` say, draw while it
+ * How a row's lines under its title, and its mark, age and title when `isMarkFaded`, `isAgeSwapped` and `isTitleSwapped` say, draw while it
  * changes form: `from`'s in place of its own while they fade out, and the opacity of what it draws, with the length of
  * its fade. `panel` is the opacity `from`'s panel keeps while it fades out with them, when it showed less than whole,
  * and null otherwise. `isUnderAtRest` says the status under `from`'s buttons takes no fade of its own. `isWaiting` says
@@ -71,6 +73,7 @@ export type SwapMotion = {
   from: RowBlock | null
   isMarkFaded: boolean
   isAgeSwapped: boolean
+  isTitleSwapped: boolean
   opacity: number
   fadeMs: number
   panel: number | null
@@ -119,7 +122,11 @@ const isAgeChanged = (a: RowBlock, b: RowBlock): boolean => shownAgeOf(a) !== sh
  * once its Cancel ends. Both forms draw those words in one place, so the row changes nothing.
  */
 const keepsResult = (was: RowBlock, b: RowBlock): boolean =>
-  was.settled !== null && was.feedback === null && !isOpenRow(b) && b.feedback?.text === was.settled.label
+  was.settled !== null &&
+  !isAnswerLine(was) &&
+  was.feedback === null &&
+  !isOpenRow(b) &&
+  b.feedback?.text === was.settled.label
 
 /**
  * A row's form change in this draw, from its last one, the block it last drew, `was`, and the block the view gives it,
@@ -159,11 +166,13 @@ export function stepSwap(
       isSettled,
       isMarkFaded: live.isMarkFaded || (live.from.mark === null) !== (b.mark === null),
       isAgeSwapped: live.isAgeSwapped || isAgeChanged(live.from, b),
+      isTitleSwapped: isAnswerLine(live.from) !== isAnswerLine(b),
       isFaint: live.isFaint || isInput,
     }
   }
   const isMarkFaded = (was.mark === null) !== (b.mark === null)
   const isAgeSwapped = isAgeChanged(was, b)
+  const isTitleSwapped = isAnswerLine(was) !== isAnswerLine(b)
   const fromShown = live === null ? 1 : linesShownOf(live, now)
   const showsAt = now + NEXT_FRAME_MS + leaveFaintMs(fromShown)
   const swap = {
@@ -171,6 +180,7 @@ export function stepSwap(
     isSettled,
     isMarkFaded,
     isAgeSwapped,
+    isTitleSwapped,
     since: now,
     showsAt,
     leftAt: null,
@@ -232,13 +242,15 @@ export function takeSwap(last: FormSwap | null, drawn: Block, now: number, rest:
  * the row's box under its title has measured the new form, `rest`, so the box has that height as its target: until
  * `space`, that part as the look springs it, is nearly at that height. A height that differs from the old form's by
  * no more than the height spring's rest distance is the old one measured again. A form that reports no new height
- * within `MEASURE_WAIT_MS` is taken as the old form's height.
+ * within `MEASURE_WAIT_MS` is taken as the old form's height. A title that changes with its lines waits for its own
+ * box too, `titleMs`.
  */
 export function waitSwap(
   s: FormSwap | null,
   space: PanelSpace,
   rest: number | undefined,
   now: number,
+  titleMs: number,
 ): FormSwap | null {
   if (s?.inAt === null || s?.inAt === undefined || s.inWait !== null || now <= s.inAt) return s
   const isNewHeight =
@@ -246,7 +258,7 @@ export function waitSwap(
   const isMeasured = isNewHeight || now >= s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS
   if (!isMeasured) return s
 
-  return { ...s, inWait: { from: now, ms: enterDelayMs(space.to, spaceNow(space, now)) } }
+  return { ...s, inWait: { from: now, ms: Math.max(titleMs, enterDelayMs(space.to, spaceNow(space, now))) } }
 }
 
 /**
@@ -279,7 +291,7 @@ export const WAIT_OPACITY = 0.001
 
 export function swapMotion(s: FormSwap | null, now: number): SwapMotion | null {
   if (s === null) return null
-  const { from, isMarkFaded, isAgeSwapped } = s
+  const { from, isMarkFaded, isAgeSwapped, isTitleSwapped } = s
   if (s.inAt === null) {
     const panel = s.panelShown < 1 ? s.panelShown : null
 
@@ -287,6 +299,7 @@ export function swapMotion(s: FormSwap | null, now: number): SwapMotion | null {
       from,
       isMarkFaded,
       isAgeSwapped,
+      isTitleSwapped,
       opacity: now === s.since ? s.fromShown : 0,
       fadeMs: LEAVE_FADE_MS,
       panel,
@@ -302,6 +315,7 @@ export function swapMotion(s: FormSwap | null, now: number): SwapMotion | null {
     from: null,
     isMarkFaded,
     isAgeSwapped,
+    isTitleSwapped,
     opacity: isWaiting ? waitShownOf(s, now) : 1,
     fadeMs,
     panel: null,
