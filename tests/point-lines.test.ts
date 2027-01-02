@@ -34,6 +34,7 @@ test('an open question lists its points under the numbers the agent reads, and s
     { name: 'Rule 7', text: 'First line.\n\nSecond line.' },
     { ...point(8), preview: '/work/rule.png' },
     { ...point(9), preview: LINK, answer: { comment: null, on: { text: 'Text 9', preview: LINK }, at: T0 } },
+    { ...point(10), noPicture: 'the file is missing' },
   ]
   const lines = linesOf(sessionWith({ items: [asked(points)] }))
 
@@ -45,6 +46,7 @@ test('an open question lists its points under the numbers the agent reads, and s
     '5. Rule 7: First line. Second line.',
     '6. Rule 8 (picture): Text 8',
     '7. Rule 9 (link, OK): Text 9',
+    '8. Rule 10: Text 10 (No picture: the file is missing)',
   ])
   const agentReads = pointsText(points).replace('points: ', '').split(' / ')
   expect(agentReads.map(p => p.replace(/ \(.*/, ''))).toEqual(

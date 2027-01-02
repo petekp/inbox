@@ -282,7 +282,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const preview = choice.preview || choice.elsewhere
     if (!preview) return h('div', { class: 'media is-empty' }, 'No preview')
     const url = previewUrl(choice)
-    const name = preview.split('/').pop() || preview
+    const isWebLink = /^https:\/\//i.test(preview)
+    const name = isWebLink ? preview : preview.split('/').pop() || preview
     if (!url) return h('div', { class: 'media is-empty' }, name)
     const alt = `Preview of ${choice.name}`
     if (IMAGE_FILE.test(preview))

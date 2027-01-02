@@ -1,4 +1,5 @@
 import { desktopTextPt } from './desktop-metrics'
+import { wasOpenAtClose } from '../mod/mod-ui'
 import { closedMarkTint, newTitleTint } from './pane-title-tint'
 import { foldGlyph } from '../../core/view/fold-chevron'
 import { PANE_PAD_PER_CLIENT_PAD } from './client-copy'
@@ -385,8 +386,8 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
       )
     const width = listColumns - 1 - ROW_COLUMNS.tree.textAt - (isAgeInSide ? TERMINAL_SIDE_CELLS : 0)
     const mark = treeRowMark(r)
-    /** An open row draws this blank line above its title, so a row a press closes keeps it. An agent's own close offers no Undo. */
-    const padTop = state.offersUndo ? space.rowPad : 0
+    /** An open row draws this blank line above its title, so a row that closes while open keeps it. */
+    const padTop = wasOpenAtClose(ui, r.id) ? space.rowPad : 0
 
     return (
       <Box key={`settled-${r.id}`} flexDirection="column">

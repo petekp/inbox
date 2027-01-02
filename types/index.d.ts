@@ -1569,6 +1569,11 @@ export type UiState = {
   waitingSeen: Partial<Record<Tab, string[]>>
   /** The row each tab opened by itself at the last read. Missing on a state saved before the inbox kept it. */
   openedByItself?: Partial<Record<Tab, string | null>>
+  /**
+   * The row the pane draws open, and the closed rows still in place that were open as they closed. Their titles keep
+   * the line they were on. Missing on a state saved before the inbox kept it.
+   */
+  openRows?: { open: string | null; closed: string[] }
   heldClose: Partial<Record<Tab, string>>
   /** The row an Undo brings back, which the cursor selects once it waits again, guarded when a click pressed Undo. */
   restoring: {

@@ -2,8 +2,9 @@ import type { ComponentChildren } from 'preact'
 import { withWholeFlags } from '../../core/domain/text'
 import { answersFitLine } from '../../core/view/action-plan'
 import type { AnswerRow } from '../../core/view/action-plan'
-import { openNoteLine } from '../../core/view/row-parts'
+import { openNoteLine, partPt } from '../../core/view/row-parts'
 import type { Connector, RowPart } from '../../core/view/row-parts'
+import { pointBlocks, pointTopPt } from '../../core/view/point-lines'
 import type { RowView } from '../../core/view/rows'
 import { Branch, BranchLines } from './tab-branches'
 import { partAttrs } from './tab-part-gap'
@@ -151,6 +152,8 @@ export function askTree(
   const holdsUp = openNoteLine(r)
   const drawn = options.length > 0 ? connector : null
   const command = r.commandLine ? withWholeFlags(r.commandLine) : null
+  const points = pointBlocks(r)
+  const pointTop = pointTopPt(points.length)
   const hasText = Boolean(command || holdsUp || r.contextLine || r.pointLines)
   if (drawn === null && !hasText) return {}
 
@@ -184,7 +187,7 @@ export function askTree(
           {
             part: 'context' as const,
             draw: (above: RowPart) => (
-              <p class="context-line supporting" {...partAttrs(above, 'context')}>
+              <p class="context-line pre-line supporting" {...partAttrs(above, 'context')}>
                 {r.contextLine}
               </p>
             ),
@@ -196,9 +199,17 @@ export function askTree(
           {
             part: 'detail' as const,
             draw: (above: RowPart) => (
-              <p class="pre-line supporting" {...partAttrs(above, 'detail')}>
-                {r.pointLines}
-              </p>
+              <div class="supporting" {...partAttrs(above, 'detail')}>
+                {points.map((point, n) => (
+                  <div
+                    key={n}
+                    class="pre-line"
+                    style={{ paddingTop: `${n === 0 ? Math.max(0, pointTop - partPt(above, 'detail')) : pointTop}px` }}
+                  >
+                    {point}
+                  </div>
+                ))}
+              </div>
             ),
           },
         ]

@@ -35,7 +35,7 @@ const sentReply = (row: string, text: string, revision = 0) => ({
 })
 type PlanInput = Parameters<typeof planReplies>[0][0]
 const EMPTY: PlanInput = {
-  ...{ drafts: [], sent: [], session: SESSION, openDraft: '', isDeliveryStuck: false, settled: [] },
+  ...{ drafts: [], sent: [], session: SESSION, openDraft: '', isDeliveryStuck: false, doubted: [], settled: [] },
 }
 const linesOf = (input: Partial<PlanInput>) =>
   planReplies([{ ...EMPTY, ...input }]).lines.map(
@@ -67,10 +67,11 @@ test('a goal opened and left as it was is not listed, and one typed back after a
   ).toEqual(['goal unsent: Ship A', 'goal sent: Ship B'])
 })
 
-test('a goal on its way is listed only when its delivery is stuck', () => {
+test('a goal on its way is listed only when its delivery is stuck or in doubt', () => {
   const sentGoal = { drafts: [draft('goal', 'Ship A')], sent: [sentReply('goal', 'Ship A')] }
   expect(linesOf(sentGoal)).toEqual([])
   expect(linesOf({ ...sentGoal, isDeliveryStuck: true })).toEqual(['goal sent: Ship A'])
+  expect(linesOf({ ...sentGoal, doubted: ['p-goal'] })).toEqual(['goal sent: Ship A'])
 })
 
 test('words on a row that settled stay listed, unless the row itself shows them as the reply that closed it', () => {
