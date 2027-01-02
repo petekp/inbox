@@ -188,7 +188,8 @@ export const isAwayCallDue = async <S extends Session>(host: AwayStore<S>): Prom
 /**
  * Takes over the newer call another window made about the same absence, with what it wrote, unless this window holds an
  * answer that covers as much, as when that call failed and its window shared the answer it had. One that did not read
- * all of this window's work does not count as the call for a return here, so that this window makes its own.
+ * all of this window's work does not count as the call for a return here, so that this window makes its own. Once the
+ * return has had its call here, later ones are shared each hour, as the calls before the return are.
  */
 async function takeShared<S extends Session>(host: AwayHost<S>, shared: SharedAwayCalls): Promise<void> {
   const [s, now] = await Promise.all([host.read(), host.now()])
@@ -207,7 +208,9 @@ async function takeShared<S extends Session>(host: AwayHost<S>, shared: SharedAw
     const isHeldAlready = theirs.written !== null && held !== null && held.coversTo >= theirs.written.coversTo
     const taken = theirs.written && o ? answerTaken(theirs.written, held, o, absence) : theirs.written
     const answer = isHeldAlready ? held : taken
-    const call = answer?.missesFrom === undefined ? theirs.call : { ...theirs.call, isOnReturn: false }
+    const isWorkMissed = answer?.missesFrom !== undefined
+    const isOwnMade = own?.call?.isOnReturn === true
+    const call = isWorkMissed ? { ...theirs.call, isOnReturn: isOwnMade } : theirs.call
 
     return withCallMade(x, absence.at, call, isHeldAlready ? null : taken, { now, looks })
   })

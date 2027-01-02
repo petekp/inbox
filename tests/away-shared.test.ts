@@ -328,6 +328,21 @@ describe('two windows on one session', () => {
     expect([a.sentences(), b.sentences()]).toEqual([['You can import photos.'], ['You can sort photos.']])
   })
 
+  test('make one call each for the return, then share the one an hour, while both stay open and their work differs', async () => {
+    const { clock, asked, a, b } = twoWindows()
+    clock.now += MIN
+    for (const window of [a, b]) window.look()
+    for (let minute = 0; minute < 10 * 60; minute += 5) {
+      clock.now += 5 * MIN
+      a.hold({ id: 'm2', name: 'Photo import', changedAt: clock.now })
+      b.hold({ id: 'm3', name: 'Photo sort', changedAt: clock.now })
+      await a.check()
+      await b.check()
+    }
+    expect(asked.slice(0, 2)).toEqual(['a', 'b'])
+    expect(asked.length).toBeLessThanOrEqual(12)
+  })
+
   test('keep what they wrote of work that a newer answer of another window did not read', async () => {
     const { clock, answers, a, b } = twoWindows('USE | m2 | You can import photos.')
     answers.a = 'NOTHING'
