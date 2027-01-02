@@ -26,7 +26,8 @@ export class Arrivals {
   /** The arrival the last finished draw showed. One a key asked for goes once it rests. */
   private shown: Arrival | null = null
   private asked: { rowId: string; buttonId: string } | null = null
-  private pressed: { rowId: string; at: number | null; turn: number } | null = null
+  private pressed: { rowId: string; at: number } | null = null
+  private scrolledAt = 0
   private turn = 0
 
   /** The place in the list of button `buttonId` of the open row `rowId`, whose own place is `span`. */
@@ -44,13 +45,19 @@ export class Arrivals {
   /** Notes how far down `window` the middle of the button the person pressed is, for the next row's to come up there. */
   notePress(rowId: string, buttonId: string, span: Span | undefined, { y }: Window): void {
     const button = this.spanOf(rowId, buttonId, span)
-    this.pressed = { rowId, at: button && (button.top + button.bottom) / 2 - y, turn: this.turn }
+    this.pressed = button && { rowId, at: (button.top + button.bottom) / 2 - y }
   }
 
   /** Has the next page bring a button of the open row into view. */
   ask(rowId: string, buttonId: string): void {
     this.stop()
     this.asked = { rowId, buttonId }
+  }
+
+  /** Leaves the list where the person scrolls it, also once an answer they sent before this opens the next row. */
+  scrolled(): void {
+    this.scrolledAt = Date.now()
+    this.stop()
   }
 
   /** Leaves the list where it is. */
@@ -65,11 +72,11 @@ export class Arrivals {
     if (selected === null) return null
     const start = { place, id: selected, turn: this.turn, movedAt, isAtOnce }
     if (answeredId !== null && answeredId !== selected) {
-      const pressed = this.pressed?.rowId === answeredId ? this.pressed : null
-      const hasScrolledSince = pressed !== null && pressed.turn !== this.turn
+      const hasScrolledSince = this.scrolledAt > movedAt
       if (hasScrolledSince) return null
+      const pressedAt = this.pressed?.rowId === answeredId ? this.pressed.at : null
 
-      return { ...start, cause: { is: 'opened', answeredId, pressedAt: pressed?.at ?? null } }
+      return { ...start, cause: { is: 'opened', answeredId, pressedAt } }
     }
     if (this.asked?.rowId === selected) return { ...start, cause: { is: 'button', buttonId: this.asked.buttonId } }
     const { shown } = this

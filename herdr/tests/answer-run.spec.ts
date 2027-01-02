@@ -24,7 +24,7 @@ import {
   type Agent,
   type Panel,
 } from './agents'
-import { allOf, sessionFiles, setExtraTerminals, type Painted } from './gpui-stand-in'
+import { allOf, type fieldOf, sessionFiles, setExtraTerminals, typeIn, type Painted } from './gpui-stand-in'
 import { ListWindow } from './list-window'
 
 beforeEach(startedAfresh)
@@ -78,9 +78,9 @@ async function onElevenQuestions(height: number, worker = terminalOf(WORKER)) {
 }
 
 const idOf = (a: Agent, id: string) => `scoped:${keyOf(a)}/${id}`
-const answerOn = (panel: Panel, rowId: string): Painted => {
-  const button = allOf(found(panel.drawOnce(), `row ${rowId}`)).find(n => n.label === ANSWER)
-  if (!button) throw new Error(`${rowId} draws no ${ANSWER}`)
+const buttonOn = (panel: Panel, rowId: string, label = ANSWER): Painted => {
+  const button = allOf(found(panel.drawOnce(), `row ${rowId}`)).find(n => n.label === label)
+  if (!button) throw new Error(`${rowId} draws no ${label}`)
   return button
 }
 const answeredRows = () => pressesSent().map(p => p.row)
@@ -104,7 +104,7 @@ test('a click on each answer goes through the same questions, with the next answ
   const heights: number[] = []
   for (const id of NINE) {
     expect(openRow()).toBe(id)
-    const button = answerOn(panel, idOf(HERE, id))
+    const button = buttonOn(panel, idOf(HERE, id))
     await list.frames(1)
     heights.push(list.placeOf(n => n.label === ANSWER && isIn(n, `row ${idOf(HERE, id)}`)).top)
     panel.click(button)
@@ -120,7 +120,7 @@ test('the next answer stays where the last one was once Cancel has gone from the
   const heights: number[] = []
   for (const id of NINE) {
     expect(openRow()).toBe(id)
-    const button = answerOn(panel, idOf(HERE, id))
+    const button = buttonOn(panel, idOf(HERE, id))
     await list.frames(1)
     heights.push(list.placeOf(n => n.label === ANSWER && isIn(n, `row ${idOf(HERE, id)}`)).top)
     panel.click(button)
@@ -135,7 +135,7 @@ test('the open question holds still while Cancel leaves the line above, when the
   const framesMoved: number[] = []
   for (const id of NINE.slice(0, -1)) {
     expect(openRow()).toBe(id)
-    panel.click(answerOn(panel, idOf(HERE, id)))
+    panel.click(buttonOn(panel, idOf(HERE, id)))
     await list.frames(SETTLED_FRAMES)
     const tops = (await list.frames(CANCEL_GONE_FRAMES, 5)).map(frame => frame.top)
     framesMoved.push(tops.filter(top => Math.abs(top - (tops[0] ?? NaN)) > 1).length)
@@ -150,7 +150,7 @@ test.each([400, 640])(
     const wentDown: { id: string; by: number }[] = []
     for (const id of NINE.slice(0, -1)) {
       expect(openRow()).toBe(id)
-      panel.click(answerOn(panel, idOf(HERE, id)))
+      panel.click(buttonOn(panel, idOf(HERE, id)))
       await list.frames(SETTLED_FRAMES)
       const tops = (await list.frames(READING_FRAMES)).map(frame => frame.top)
       const by = Math.round(Math.max(...tops.slice(1).map((top, i) => top - Math.min(...tops.slice(0, i + 1)))))
@@ -171,7 +171,7 @@ test.each([
     const turnsBack: { id: string; by: number }[] = []
     for (const id of NINE) {
       expect(openRow()).toBe(id)
-      panel.click(answerOn(panel, idOf(HERE, id)))
+      panel.click(buttonOn(panel, idOf(HERE, id)))
       const ys = (await list.frames(SETTLED_FRAMES, pageEvery)).map(frame => frame.y)
       const [from, to] = [ys[0] ?? NaN, ys.at(-1) ?? NaN]
       const past = to >= from ? Math.max(...ys) - to : to - Math.min(...ys)
@@ -264,18 +264,18 @@ test('a click that began before its question had opened sends nothing, and the n
   for (let i = 0; i < 20 && openRow() !== 'n2'; i += 1) await list.frames(1)
   await list.frames(8)
   expect(Date.now()).toBeLessThan(panel.panel.drawn.lock?.until ?? 0)
-  const early = answerOn(panel, idOf(HERE, 'n2'))
+  const early = buttonOn(panel, idOf(HERE, 'n2'))
   panel.mouseDown(early)
   await list.frames(SETTLED_FRAMES)
   const event = { click_count: 1, modifiers: {} }
-  for (let at: Painted | null = answerOn(panel, idOf(HERE, 'n2')); at !== null; at = at.parent)
+  for (let at: Painted | null = buttonOn(panel, idOf(HERE, 'n2')); at !== null; at = at.parent)
     if (at.click) {
       at.click(event as never, panel.cx)
       break
     }
   await list.frames(SETTLED_FRAMES)
   expect(answeredRows()).toEqual(['n1'])
-  panel.click(answerOn(panel, idOf(HERE, 'n2')))
+  panel.click(buttonOn(panel, idOf(HERE, 'n2')))
   await list.frames(SETTLED_FRAMES)
   expect(answeredRows()).toEqual(['n1', 'n2'])
   await press('a')
@@ -304,7 +304,7 @@ test('a click on a locked answer leaves the other buttons to the next click', as
   for (let i = 0; i < 20 && openRow() !== 'n2'; i += 1) await list.frames(1)
   await list.frames(8)
   expect(Date.now()).toBeLessThan(panel.panel.drawn.lock?.until ?? 0)
-  panel.click(answerOn(panel, idOf(HERE, 'n2')))
+  panel.click(buttonOn(panel, idOf(HERE, 'n2')))
   await list.frames(SETTLED_FRAMES)
   const newRows = () => allOf(panel.drawOnce()).find(n => n.id === 'button all-new-rows')
   const button = newRows()
@@ -371,6 +371,27 @@ test.each([
       }
     const jumps = tops.slice(1).map((top, i) => Math.abs(top - (tops[i] ?? NaN)))
     expect(Math.max(...jumps)).toBeLessThan(10)
+  },
+  60_000,
+)
+
+test.each([0, -40])(
+  'a typed reply sent after a scroll of %i brings the next question into view, where it stays',
+  async by => {
+    const { panel, list, openRow } = await answeredFive()
+    panel.click(buttonOn(panel, idOf(HERE, 'n6'), 'Reply'))
+    await list.frames(SETTLED_FRAMES)
+    const state = panel.panel.input?.state
+    if (!state) throw new Error('no reply is open')
+    typeIn(state, 'Ship it')
+    await list.frames(SETTLED_FRAMES)
+    if (by !== 0) list.wheelBy(by)
+    await list.frames(SETTLED_FRAMES)
+    ;(state as unknown as ReturnType<typeof fieldOf>).submit()
+    await list.frames(SETTLED_FRAMES)
+    expect(openRow()).toBe('n7')
+    expect(list.isKeyShown('a')).toBe(true)
+    expect(spread((await list.frames(CANCEL_GONE_FRAMES)).map(frame => frame.top))).toBeLessThan(10)
   },
   60_000,
 )

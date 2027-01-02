@@ -190,7 +190,7 @@ export class ListScroll {
     this.followed = null
     this.landing = null
     this.wanted = null
-    this.arrivals.stop()
+    this.arrivals.scrolled()
     this.scrolled()
   }
 
