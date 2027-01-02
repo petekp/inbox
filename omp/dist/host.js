@@ -24942,12 +24942,26 @@ async function markArrived(store, deliveryId) {
     return;
   });
 }
+function receiptError({ state, error }) {
+  switch (state) {
+    case "expired":
+      return "This request is outside saved history. Delivery cannot be confirmed.";
+    case "refused":
+      return error ?? "The host did not accept this action. Your reply is kept.";
+    case "failed":
+      return error;
+    case "stale":
+      return error && "This item changed before the action.";
+    default:
+      return error && "The host could not confirm this action.";
+  }
+}
 function remoteReceipts(log) {
   return Object.fromEntries(Object.entries(log.commands).map(([id, c]) => [
     id,
     {
       state: c.state,
-      error: c.state === "expired" ? "This request is outside saved history. Delivery cannot be confirmed." : c.state === "refused" ? c.error ?? "The host did not accept this action. Your reply is kept." : c.error ? c.state === "stale" ? "This item changed before the action." : "The host could not confirm this action." : null,
+      error: receiptError(c),
       row: c.row,
       deliveryId: c.deliveryId,
       delivered: c.delivered,
