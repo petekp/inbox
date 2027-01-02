@@ -9,10 +9,10 @@ const GOAL_LINES: ReadonlySet<Op['kind']> = new Set(['goal', 'retire'])
 const MILESTONE_LINES: ReadonlySet<Op['kind']> = new Set(['milestone', 'serves', 'next', 'step'])
 
 /** The goal and milestones a Status call read: when the goal was set, when the person removed one, and the milestones. */
-export type GoalRead = { setAt: number | null; removedAt: number | null; milestones: readonly Milestone[] }
+type GoalRead = { setAt: number | null; removedAt: number | null; milestones: readonly Milestone[] }
 
 /** What changed in the goal and milestones after a Status call read them, and the lines of its answer that still apply. */
-export type LateAnswer = {
+type LateAnswer = {
   /** The call read another goal, so no line of its answer changes the goal or a milestone. */
   isOtherGoalRead: boolean
   /**
