@@ -67,7 +67,7 @@ members App
   derive replyVisible = replyOpen and not isGoalFieldDone and not (replyIsDetached and isFieldTaken) and ((replyIsDetached and ((hasText(activeDraft) and not isFieldSent) or apartReply == replyId)) or (replyIsGoal and nav.tab == "status") or isReplyRowOpen)
   derive replyIsClosed = matchingInbox and not replyIsGoal and (replyRowSettles or not hasOpenRow(inbox, activeDraft.row))
   derive isReplyHeld = heldReply != "" and heldReply == replyId
-  derive isWritingToSettledRow = replyOpen and matchingInbox and replyIsDetached and apartReply != replyId and draft.trim() != "" and not isFieldSent
+  derive isWritingToSettledRow = replyOpen and matchingInbox and replyIsDetached and apartReply != replyId and draft.trim() != "" and not isFieldSent and not isFieldTaken
   task replyRowSettled when isWritingToSettledRow
     after(1, keepReplyOpen)
   action keepReplyOpen

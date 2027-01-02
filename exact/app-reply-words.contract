@@ -25,8 +25,8 @@ members App
   // The field of a reply on its way is empty, so the person can type another. One whose delivery is in doubt, or that the
   // person opened from Saved replies, shows its words until the send ends.
   state shownSent = ""
-  derive isSentShown = isSubmittedText and not replyIsGoal and shownSent == sendName(replyId, activeDraft.revision)
-  derive isSentTextHidden = isSubmittedText and not replyIsGoal and not isSentShown
+  derive isSentShown = isSubmittedText and not isFieldTaken and not replyIsGoal and shownSent == sendName(replyId, activeDraft.revision)
+  derive isSentTextHidden = not replyIsGoal and (isFieldTaken or (isSubmittedText and not isSentShown))
   derive isHiddenInDoubt = isSentTextHidden and submittedDraft == replyId and (isSendInDoubt or disconnected)
   task hiddenInDoubt when isHiddenInDoubt
     after(1, showSentWords)
@@ -46,7 +46,7 @@ members App
   derive endedReplies = everySend.filter(q => recovery.session == selectedSession and q.id != receiptId and recovery.ended.includes(q.id) and (not recovery.doubted.includes(q.id) or draftFor(drafts, q.draft).text == q.text))
   derive takenReplies = endedReplies.filter(q => not recovery.doubted.includes(q.id))
   // Another press can hold the slot as the host takes the reply, and the draft then goes only after it.
-  derive isFieldTaken = takenReplies.filter(q => q.draft == replyId and q.revision == activeDraft.revision and q.text == activeDraft.text).length > 0
+  derive isFieldTaken = everySend.filter(q => recovery.session == selectedSession and recovery.ended.includes(q.id) and not recovery.doubted.includes(q.id) and q.draft == replyId and q.revision == activeDraft.revision and q.text == activeDraft.text).length > 0
   derive openSends = everySend.filter(q => not endedReplies.map(e => e.id).includes(q.id))
   derive openDrafts = drafts.filter(d => takenReplies.filter(q => q.draft == d.id and q.revision == d.revision and q.text == d.text).length == 0)
   derive sentReplies = openSends.filter(q => q.draft.startsWith(`${selectedSession}:`))
