@@ -2,6 +2,7 @@ import { expect, mock } from 'claude-code/testing'
 import type { Mounted } from 'claude-code/testing'
 import { TAB_HEIGHT, tabLinesOf, type TabsProps } from '../hooks/pane/tabs-client'
 import { test } from '../tests/test-with-timeout'
+import { shortAgo } from '../core/view/rows'
 import { w, world } from '../tests/hooks-world'
 import { click, PANE } from '../tests/hooks-helpers'
 import type { ModCase } from './mod-case'
@@ -38,6 +39,25 @@ async function drawnTexts(pane: Pane): Promise<string[]> {
   const nodes = [...(await pane.findAll({ type: 'Text' })), ...(await pane.findAll({ type: 'Button' }))]
   const clients = (await pane.findAll({ type: 'Client' })).flatMap(c => stringsOf(c.props.props))
   return [...nodes.map(n => n.text ?? ''), ...clients]
+}
+
+/** The keys `openTitle` and `unselectedLine` in `hooks/pane/pane-row-lines.tsx` give the button that draws a row's title. */
+const TITLE_BUTTON = /^(collapse|title)-/
+/** The age the terminal draws at the end of a title's first line. Every row is recorded as the case starts. */
+const AGE = new RegExp(`\\s${shortAgo(0)}\\s*$`)
+
+/**
+ * The words the rows' titles can be in. In the terminal a title is the lines its own button draws, without the age
+ * that stands between the first two, and no other text on the page counts as a title.
+ */
+async function titleTexts(pane: Pane, look: ModCase['look'], texts: string[]): Promise<string[]> {
+  if (look === 'desktop') return [wordsOf(texts.join(''))]
+  const buttons = (await pane.findAll({ type: 'Button' })).filter(b => TITLE_BUTTON.test(b.key ?? ''))
+
+  return buttons.map(b => {
+    const [first = '', ...rest] = (b.text ?? '').split('\n')
+    return wordsOf([first.replace(AGE, ''), ...rest].join(''))
+  })
 }
 
 const tabBar = async (pane: Pane) => (await pane.find({ key: 'tabs' }))?.props.props as TabsProps | undefined
@@ -119,10 +139,11 @@ export function fuzzMod(cases: { name: string; c: ModCase; requireRecords?: bool
             rule: 'raw-escape',
             detail: `${tab} draws a control character in ${JSON.stringify(t.slice(0, 80))}`,
           })
+        const titles = await titleTexts(pane, c.look, texts)
         const missing = accepted
           .filter(a => tabOf(a) === tab)
           .map(titleOf)
-          .filter(title => title.length >= 4 && !wordsOf(texts.join('')).includes(title))
+          .filter(title => title.length >= 4 && !titles.some(drawn => drawn.includes(title)))
         for (const title of isDrawn ? missing : [])
           failures.push({
             rule: 'title',

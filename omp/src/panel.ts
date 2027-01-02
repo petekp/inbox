@@ -76,6 +76,8 @@ export type Style = {
   dim(s: string): string
   inverse(s: string): string
   underline(s: string): string
+  italic(s: string): string
+  strike(s: string): string
   tone(name: Tone, s: string): string
   /** A banner's border, or its fill behind `s`. */
   banner(tone: BannerTone, part: 'line' | 'fill', s: string): string

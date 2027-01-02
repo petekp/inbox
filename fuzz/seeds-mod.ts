@@ -21,4 +21,15 @@ export const MOD_SEEDS: { name: string; issue: number; isOpen: boolean; rule: st
       ],
     },
   },
+  {
+    name: 'a wrapped title without spaces, with its age between its lines, in the terminal',
+    rule: 'title',
+    issue: 2420,
+    isOpen: false,
+    case: {
+      look: 'terminal',
+      columns: 30,
+      records: [{ kind: 'task', ask: '同步失败时是否重试', steps: ['https://example.com/a', '/repo/README.md'] }],
+    },
+  },
 ]
