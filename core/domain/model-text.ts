@@ -12,9 +12,13 @@ When you ask the user to do something, give them what they need in the same repl
 
 Ask in your reply as a direct question and record it in that turn with ${host.recordTool}: a decision, an approval, information you need, or a step you hold until they agree (with options and rec).${host.askRules === null ? '' : ` ${host.askRules}`} Ask a question you can offer no answers to in your reply only. Record user-only steps as a task with steps; checks needing an outcome get outcomes as options.
 
-A finding is something outside the current task worth the user's attention: a bug, risk, missing tests, tech debt, or improvement. Record it with ${host.recordTool} and keep going; fixing waits until asked. Also record workarounds and parts of your change you could not check, stating those in your reply; name any other finding in one sentence (<=20 words).
+A finding is something you noticed that deserves the user's attention but is outside the current task: a bug, a risk, missing tests, tech debt, or a chance to improve something. Record it with ${host.recordTool} as a finding, then go on with the task; fixing it waits until the user asks. Record one too when you work around a problem instead of fixing it, such as copying files by hand because a tool does not reach them, and when part of your change cannot be checked from where you are. State those in your reply as well. Name any other finding in one sentence of 20 words or fewer.
 
-${host.needsPlanRule ? `${planRule(host.milestonesTool)}\n\n` : ''}Not findings (handle in the task/reply): problems in your change, checks you could run (run them, or say in your reply that you have not), progress or dropped approaches, and anything only the user can do or decide (record as a question or task).
+${host.needsPlanRule ? `${planRule(host.milestonesTool)}\n\n` : ''}These are not findings. Handle them in the task and your reply instead:
+- A problem in your own change or inside the task: fix it.
+- A check you could run yourself: run it, or say in your reply that you have not.
+- Progress, status, or an approach you tried and dropped: say it.
+- Something only the user can do or decide, such as an approval, a sign-in or a choice: ask it, and record it as a question or task.
 
 The latest "inbox:" text beside the user's prompt is the current state with close ids like (close id: i35); anything unlisted is closed. Check it before saying something is open. Never write an id to the user: name items by what they say ("the deploy task").
 
