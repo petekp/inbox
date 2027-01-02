@@ -17,6 +17,7 @@ function onOneRow(s: Rows, p: RowPress, ctx: PressContext): Applied {
   const order = orderPressAfter(s, {
     ...(p.action === 'dismiss' ? { dismissed: p.id } : {}),
     ...(r.reopenedId ? { reopened: r.reopenedId } : {}),
+    now: ctx.now,
   })
 
   return {

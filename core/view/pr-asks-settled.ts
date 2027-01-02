@@ -64,22 +64,11 @@ type Facts = {
   /** When the agent last ended a turn. A pull request read before then may miss what the turn did. */
   turnEndedAt: number
   isSent: IsThreadSent
-  /** The merges of the agent's order were not sent, and the person has not closed a question about them since. */
   isOrderUnsent: boolean
   /** The agent's open questions, without the inbox's own rows, and those whose answer has not reached it. */
   questions: Item[]
   /** The agent's open tasks. */
   tasks: Item[]
-}
-
-/** Whether the person closed the agent's own question about a merge of its order since they last pressed that order. */
-function isOrderAnswered(s: Session): boolean {
-  const { closed, prOrder } = s.ledger
-  const pressedAt = s.lastActions[MERGE_ORDER_ID]?.at ?? 0
-  const { repo } = sessionPrs(s)
-  const asked = closed.filter(c => c.item?.prAsk === undefined)
-
-  return asked.some(c => prOrder?.refs.some(ref => answersMerge(c, ref, pressedAt, repo)))
 }
 
 function factsOf(s: Session, now: number): Facts {
@@ -94,7 +83,7 @@ function factsOf(s: Session, now: number): Facts {
     isStill: isAgentStill(s, now),
     turnEndedAt: Math.max(lastTurnEnd?.at ?? 0, lastReplyAt ?? 0),
     isSent: threadSentIn(s.lastActions),
-    isOrderUnsent: isOrderUnsent({ ...s, views: s.prViews.views, turns: s.presence }) && !isOrderAnswered(s),
+    isOrderUnsent: isOrderUnsent({ ...s, views: s.prViews.views, turns: s.presence }),
     questions: [...agentAsks.filter(i => i.kind === 'question'), ...questionsOnTheirWay(s)],
     tasks: agentAsks.filter(i => i.kind === 'task'),
   }

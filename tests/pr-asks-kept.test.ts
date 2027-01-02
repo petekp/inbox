@@ -1,11 +1,15 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { remoteRowDigest, startRemoteCommand } from '../core/remote/remote-commands'
+import { remoteCommandState } from '../core/runtime/remote-command-state'
+import { memoryViewerStores } from '../core/runtime/remote-viewers'
 import { feedbackText } from '../core/view/feedback'
 import { allRows } from '../core/view/rows'
 import { sessionView } from '../core/view/session-view'
 import { SETTLED_MS } from '../core/view/timing'
 import type { PrView } from '../types'
+import { memoryCommandStore } from './memory-command-store'
 import { cleanPr, comment, DAY, failing, MINUTE, passing, prAsksWorld, question } from './pr-asks-world'
 
 const REF = 'acme/app#12'
@@ -319,6 +323,16 @@ for (const stopped of ['pending', 'fail'] as const)
     expect(w.rows()).toEqual([])
   })
 
+const OTHERS = ['acme/app#20', 'acme/app#21']
+
+const setOtherOrder = (w: ReturnType<typeof prAsksWorld>) => {
+  w.set(s => ({
+    ...s,
+    ledger: { ...s.ledger, prs: [...s.ledger.prs, ...OTHERS], madePrs: [...(s.ledger.madePrs ?? []), ...OTHERS] },
+  }))
+  setOrder(w, OTHERS)
+}
+
 const unsentOrder = async (stopped: 'pending' | 'fail') => {
   const w = ordered()
   await w.press({ action: 'pr-merge-order', ref: REF })
@@ -342,7 +356,7 @@ test('why a Merge all was not sent stays away after Dismiss when another check f
   expect(shownIn(w)).toBeNull()
   w.fetch([checked('pending')])
   expect(w.rows()).toEqual([])
-  setOrder(w, ['acme/app#20', 'acme/app#21'])
+  setOtherOrder(w)
   w.fetch([cleanPr(20), cleanPr(21)])
   expect(w.rows().filter(row => row.startsWith('order'))).toEqual([])
 })
@@ -350,7 +364,7 @@ test('why a Merge all was not sent stays away after Dismiss when another check f
 test('a Merge all that was not sent is not asked again by an order the agent sets for other PRs', async () => {
   const w = await unsentOrder('pending')
   expect(w.rows()).toHaveLength(1)
-  setOrder(w, ['acme/app#20', 'acme/app#21'])
+  setOtherOrder(w)
   w.fetch([cleanPr(20), cleanPr(21)])
   expect(w.rows().filter(row => row.startsWith('order'))).toEqual([])
 })
@@ -370,8 +384,61 @@ test('a dismissed question about the merges of an order that was not sent stands
   const w = await unsentOrder('pending')
   w.record(question('i1', 'Merge #12 and then #13 now?'))
   await w.press({ id: 'i1', action: 'dismiss' })
+  w.fetch([checked('fail')])
+  expect(shownIn(w)).toBeNull()
   w.fetch([cleanPr(12, { headSha: 'newer' })])
   expect(w.rows()).toEqual([])
+})
+
+test('a later order says nothing of a Merge all that was not sent, and a dismissed order says nothing of it when it returns', async () => {
+  const other = await unsentOrder('pending')
+  setOtherOrder(other)
+  const others = [cleanPr(20), cleanPr(21)]
+  other.fetch(others)
+  other.wait(DAY)
+  other.fetch(others)
+  const order = allRows(sessionView(other.read(), other.now(), SETTLED_MS)).find(r => r.id === ORDER_ID)
+  expect(order?.item?.prAsk?.refs).toEqual(OTHERS)
+  expect(order?.feedback).toBeNull()
+
+  const same = await unsentOrder('pending')
+  await same.press({ action: 'dismiss', id: ORDER_ID })
+  same.turn()
+  same.fetch([cleanPr(12, { headSha: 'newer' })])
+  same.wait(DAY)
+  same.fetch([cleanPr(12, { headSha: 'newer' })])
+  expect(same.rows()).toEqual(['order pr:merge-order: Merge these 2 PRs in this order?'])
+  expect(shownIn(same)).toBeNull()
+})
+
+test('Undo of a later Dismiss does not bring back a reason an earlier one ended', async () => {
+  const w = await unsentOrder('fail')
+  await w.press({ action: 'dismiss', id: ID })
+  w.fetch([checked('fail', { checks: [failing, { ...failing, name: 'lint' }] })])
+  await w.press({ action: 'dismiss', id: ID })
+  await w.press({ action: 'undo', id: ID })
+  expect(w.rows()).toEqual([`work ${ID}: Work 12`])
+  expect(shownIn(w)).toBeNull()
+})
+
+test('Dismiss and Undo of an order that was not sent are applied when another device presses them', async () => {
+  const w = await unsentOrder('pending')
+  const host = {
+    ...w.host,
+    viewers: memoryViewerStores().of('s1', () => undefined),
+    commands: memoryCommandStore(),
+    readDurable: async () => w.read(),
+  }
+  for (const action of ['dismiss', 'undo'] as const) {
+    w.wait(1000)
+    const issuedAt = w.now()
+    const id = `${issuedAt.toString(36)}-abcdefghijklmnopq`
+    const expected = await remoteRowDigest(w.read(), ORDER_ID)
+    const press = { action, id: ORDER_ID }
+    await startRemoteCommand(host, { format: 2, kind: 'command', id, session: 's1', issuedAt, expected, press }, 's1')
+    const log = remoteCommandState(await host.commands.read(), w.read())
+    expect([log.commands[id]?.state, w.rows().length]).toEqual(['applied', action === 'undo' ? 1 : 0])
+  }
 })
 
 test('a Merge all of PRs with no web address says so, and the first one can still merge alone', async () => {
