@@ -124,7 +124,9 @@ members App
         let row = rows.map(r => r.row).slice(0, 1).join("")
         pointsSent = pointsSent.slice(-20).concat([`${p.session}:${p.id}`])
         if disconnected
-          settlePoints(p, "Reconnect to send. Your reply is kept.", false)
+          settlePoints(p, disconnectedWhy, false)
+        else if p.isTaken
+          settlePoints(p, "", false)
         else if key == ""
           settlePoints(p, "This item changed. Your draft is kept.", false)
         else if not isPressOut

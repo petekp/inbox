@@ -12,6 +12,7 @@ import type { Item, UiState } from '../../types'
 import type { Args } from '../app.contract'
 import type { PointsSource } from '../points-source'
 import { moveOn } from './points-cancels'
+import { asDue, forgetEnds, waitsForRead, withReadEnds } from './points-ends'
 import { EXACT_LOOK, spotText, viewOf } from './points-session'
 import type { Kept, Known, Moved, Press, Sent, Session } from './points-session'
 
@@ -212,6 +213,7 @@ const newlyKept = (): Kept => ({ ui: { ...freshUi(EXACT_LOOK), nextPressId: last
 function restore(text: string): void {
   book = readBook(text)
   lastSources.clear()
+  forgetEnds()
   pressesOut = []
   lastPressId = 0
 }
@@ -228,7 +230,8 @@ export function movePoints([sent, move, now]: Args<'movePoints'>): Moved {
     const isMoved = isForAll ? book[session] !== undefined : session === move.session
     if (!isMoved) return at
     if (move.type === 'reply-kept') return { ...at, ui: withoutDraft(at.ui, move.id) }
-    const step = moveOn(at, move, now)
+    if (waitsForRead(at, move, now)) return at
+    const step = moveOn(withReadEnds(at, now), move, now)
     if (step.press) {
       pressesOut.push(step.press)
       lastPressId = Math.max(lastPressId, step.press.id)
@@ -260,12 +263,17 @@ export function movePoints([sent, move, now]: Args<'movePoints'>): Moved {
   const page = open ? pointsPage(open.ui, viewOf(open, now), 'codex') : null
   const isOut = ({ session, id }: Press) => book[session]?.ui.pressesOut[id] !== undefined
   pressesOut = pressesOut.filter(isOut)
+  const due = (press: Press): Press => {
+    const at = sessions.find(s => s.known.sent.session === press.session)
+
+    return at ? asDue(at, press, now) : press
+  }
 
   return {
     book: all.length === 0 ? '' : JSON.stringify(book),
     page: open && page ? pageOf(page, open.known) : NO_PAGE,
     rows: [...sessions.flatMap(s => rowsOf(s, s === open ? page : null, now)), ...others.flatMap(draftedElsewhere)],
-    presses: pressesOut,
+    presses: pressesOut.map(due),
     replies: sessions.flatMap(s => repliesOf(s, now)),
     isWaiting: all.some(([, kept]) => isUnfinished(kept)),
   }

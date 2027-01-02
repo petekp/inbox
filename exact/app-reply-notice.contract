@@ -1,0 +1,18 @@
+use hasReplyFailed from "./decided-line.contract"
+
+// The line under the open reply field or goal field.
+members App
+  derive replyRefusal = replyVisible and not isReplyHeld and mutationErrorRow == activeDraft.row ? mutationError : ""
+  // The row on its own tab says "Sending…" under its buttons, until an open pressed after the send shows there.
+  derive isReplyRowOpening = sessionFeedbacks.filter(f => f.row == activeDraft.row).length > 0
+  derive isReplySaidByRow = not isReplyRowOpening and replyTabMatches and openListed == "" and not replyIsDetached and ((isSendingRow and submittedDraft == replyId) or earlierOnRows.filter(q => q.draft == replyId).length > 0)
+  derive isRefusalUnderField = replyRefusal != "" and not isWhySaid and not hasReplyFailed(inbox.statusDecided, activeDraft.row)
+  derive sendingNotice = replyIsGoal ? "Saving goal…" : isFieldTaken ? "" : isSentShown ? "Not confirmed yet." : isReplySaidByRow ? "" : "Sending…"
+  // The reply that closed the row stays in its field until the host is known to have it.
+  derive isSentInField = sentReplies.filter(q => q.draft == replyId and q.text == draft and q.revision == activeDraft.revision).length > 0
+  derive closedNotice = not replyIsDetached ? "" : isSentInField ? "Not confirmed yet." : "This has closed. Copy your words to use them elsewhere, or discard them."
+  derive isSessionEnded = connectionLabel == "Ended"
+  // Why a press cannot go out while the page is disconnected.
+  derive disconnectedWhy = isSessionEnded ? "This session has ended. Your reply is kept on this device." : "Reconnect to send. Your reply is kept."
+  derive waitingNotice = connectionLabel == "Reconnecting…" ? "Reconnecting… Your reply is kept." : disconnected ? disconnectedWhy : replyIsClosed ? closedNotice : not replyAvailable ? "This item changed. Your draft is kept." : isReplyHeld ? heldReplyWhy : ""
+  derive replyNotice = draftError != "" ? draftError : isRefusalUnderField ? replyRefusal : replyWaiting ? sendingNotice : isReplyQueued ? "This sends once your last press goes through." : waitingNotice
