@@ -32,4 +32,29 @@ export const MOD_SEEDS: { name: string; issue: number; isOpen: boolean; rule: st
       records: [{ kind: 'task', ask: '同步失败时是否重试', steps: ['https://example.com/a', '/repo/README.md'] }],
     },
   },
+  {
+    name: 'a closed finding, whose title is no button, in the terminal',
+    rule: 'title',
+    issue: 2420,
+    isOpen: false,
+    case: {
+      look: 'terminal',
+      columns: 120,
+      records: [
+        { kind: 'finding', finding_kind: 'issue', title: 'Ship it', detail: 'No' },
+        { kind: 'task', ask: 'Ship it' },
+      ],
+    },
+  },
+  {
+    name: 'a title that holds a Markdown link, in the terminal',
+    rule: 'title',
+    issue: 2420,
+    isOpen: false,
+    case: {
+      look: 'terminal',
+      columns: 30,
+      records: [{ kind: 'finding', finding_kind: 'issue', title: '[link](https://example.com) Yes', detail: 'd' }],
+    },
+  },
 ]
