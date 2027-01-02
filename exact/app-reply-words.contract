@@ -1,0 +1,46 @@
+use RowPoints from "./points-model.contract"
+
+fn sendName(draft: string, revision: number): string = `${draft} ${revision}`
+fn sendWords(draft: string, text: string): string = `${draft} ${text}`
+
+// Where a sent reply's words show until the host has them: on the row, in the open field, or under Saved replies.
+members App
+  derive isSendInDoubt = isSendUnconfirmed or (mutationError != "" and errorPress == receiptId) or shownReceiptError != ""
+  // As the host words it once it has the reply.
+  derive isReplyOnWay = isSendingRow and submittedDraft != "" and submittedText != "" and submittedRow != "goal"
+  derive replyOnRow = isReplyOnWay ? [RowPoints(row=submittedRow, count="", sending=`Sending: ${submittedText.trim().split("\n").join(" ")}`, stack=[])] : []
+  // The row a reply answers can close before the press has its answer. Its field does not open again above the rows then.
+  derive isFieldSent = activeReplyWaiting and submittedRevision == activeDraft.revision and submittedText == activeDraft.text
+  // The field of a reply on its way is empty, so the person can type another. One whose delivery is in doubt, or that the
+  // person opened from Saved replies, shows its words until the send ends.
+  state shownSent = ""
+  derive isSentShown = isSubmittedText and not replyIsGoal and shownSent == sendName(replyId, activeDraft.revision)
+  derive isSentTextHidden = isSubmittedText and not replyIsGoal and not isSentShown
+  derive isHiddenInDoubt = isSentTextHidden and submittedDraft == replyId and (isSendInDoubt or disconnected)
+  task hiddenInDoubt when isHiddenInDoubt
+    after(1, showSentWords)
+  action showSentWords
+    if isHiddenInDoubt
+      shownSent = sendName(replyId, activeDraft.revision)
+  // A reply reads as unconfirmed from its send until the device reads that the host took it, which is most often a moment
+  // later. So Saved replies waits before it lists one, unless its delivery is in doubt.
+  state agedLines: string[] = []
+  derive sentLines = replyPlan.lines.filter(l => l.isSent)
+  derive newLines = sentLines.filter(l => not agedLines.includes(l.id))
+  derive doubtedLines = newLines.filter(l => disconnected or (isSendInDoubt and l.draft == submittedDraft))
+  derive waitingLines = newLines.map(l => l.id).filter(id => not doubtedLines.map(l => l.id).includes(id))
+  derive shownWords = (isReplyOnWay ? [sendWords(submittedDraft, submittedText)] : []).concat(replyVisible and isSentShown ? [sendWords(replyId, activeDraft.text)] : [])
+  derive replyLines = replyPlan.lines.filter(l => not waitingLines.includes(l.id) and not (l.isSent and shownWords.includes(sendWords(l.draft, l.text))))
+  task linesAge when waitingLines.length > 0 key=waitingLines.join("|")
+    after(3000, noteAgedLines)
+  action noteAgedLines
+    agedLines = sentLines.map(l => l.id)
+  task linesDoubted when doubtedLines.length > 0 key=doubtedLines.map(l => l.id).join("|")
+    after(1, noteDoubtedLines)
+  action noteDoubtedLines
+    agedLines = agedLines.concat(doubtedLines.map(l => l.id))
+  derive endedLines = agedLines.filter(id => not sentLines.map(l => l.id).includes(id))
+  task linesEnded when endedLines.length > 0 key=endedLines.join("|")
+    after(1, forgetEndedLines)
+  action forgetEndedLines
+    agedLines = agedLines.filter(id => not endedLines.includes(id))

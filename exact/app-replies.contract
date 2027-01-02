@@ -1,5 +1,5 @@
 use hasText, holdsScopedRow, listedRows, rowsIn, terminalReceipt, hasOpenRow, isOpenChoice, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, replyFieldId, rowVersionOf, containsAction from "./model.contract"
-use hasReplyFailed, isChoiceOpen, takeBackKeyOf from "./decided-line.contract"
+use isChoiceOpen, takeBackKeyOf from "./decided-line.contract"
 use isUndoAction from "./undo-action.contract"
 use endedWhy, isSaidInSummary from "./app-refused-press.contract"
 
@@ -54,7 +54,7 @@ members App
     after(1000, forgetRefusal)
   action forgetRefusal
     refusedRow = ""
-  derive isDeliveryStuck = disconnected or (not isRefusalUnread and (isSendUnconfirmed or (mutationError != "" and errorPress == receiptId) or shownReceiptError != ""))
+  derive isDeliveryStuck = disconnected or (not isRefusalUnread and isSendInDoubt)
   resource replyPlan = planReplies(ReplyInput(drafts=drafts, sent=savedReplies.sent.concat(submittedReply), session=selectedSession, openDraft=(replyVisible or isGoalFieldDone or isRefusalUnread ? replyId : closedGoalDraft), isDeliveryStuck=isDeliveryStuck, settled=(matchingInbox ? settledFeedback(inbox) : []))) as shape ReplyPlan else empty() transient
   state apartReply = ""
   state focusedField = ""
@@ -64,15 +64,10 @@ members App
   derive replyTabMatches = (nav.tab == "asks" and inbox.asks.map(r => r.id).includes(activeDraft.row)) or (nav.tab == "findings" and inbox.findings.map(r => r.id).includes(activeDraft.row))
   derive isReplyChoiceOpen = nav.tab == "status" and isChoiceOpen(inbox.statusDecided, activeDraft.row) and isOpenChoice(inbox, activeDraft.row)
   derive isReplyRowOpen = not replyRowSettles and (isReplyChoiceOpen or (nav.tab == "status" and statusOpenAsk == activeDraft.row) or (replyTabMatches and selected == activeDraft.row) or (openListed != "" and openListed == activeDraft.row))
-  derive replyVisible = replyOpen and not isGoalFieldDone and ((replyIsDetached and (hasText(activeDraft) or apartReply == replyId)) or (replyIsGoal and nav.tab == "status") or isReplyRowOpen)
+  derive replyVisible = replyOpen and not isGoalFieldDone and ((replyIsDetached and ((hasText(activeDraft) and not isFieldSent) or apartReply == replyId)) or (replyIsGoal and nav.tab == "status") or isReplyRowOpen)
   derive replyIsClosed = matchingInbox and not replyIsGoal and (replyRowSettles or not hasOpenRow(inbox, activeDraft.row))
   derive isReplyHeld = heldReply != "" and heldReply == replyId
-  derive replyRefusal = replyVisible and not isReplyHeld and mutationErrorRow == activeDraft.row ? mutationError : ""
-  // The row on its own tab says "Sending…" under its buttons, until an open pressed after the send shows there.
-  derive isReplyRowOpening = sessionFeedbacks.filter(f => f.row == activeDraft.row).length > 0
-  derive isReplySaidByRow = not isReplyRowOpening and replyTabMatches and openListed == "" and not replyIsDetached and isSendingRow and submittedDraft == replyId
-  derive replyNotice = draftError != "" ? draftError : replyRefusal != "" and not isWhySaid and not hasReplyFailed(inbox.statusDecided, activeDraft.row) ? replyRefusal : replyWaiting ? (activeDraft.row == "goal" ? "Saving goal…" : isReplySaidByRow ? "" : "Sending…") : isReplyQueued ? "This sends once your last press goes through." : connectionLabel == "Reconnecting…" ? "Reconnecting… Your reply is kept." : disconnected ? "Reconnect to send. Your reply is kept." : replyIsClosed ? (replyIsDetached ? "This has closed. Copy your words to use them elsewhere, or discard them." : "") : not replyAvailable ? "This item changed. Your draft is kept." : isReplyHeld ? heldReplyWhy : ""
-  derive isWritingToSettledRow = replyOpen and matchingInbox and replyIsDetached and apartReply != replyId and draft.trim() != ""
+  derive isWritingToSettledRow = replyOpen and matchingInbox and replyIsDetached and apartReply != replyId and draft.trim() != "" and not isFieldSent
   task replyRowSettled when isWritingToSettledRow
     after(1, keepReplyOpen)
   action keepReplyOpen
@@ -120,7 +115,7 @@ members App
   // The answer to a send names its receipt a moment before this page asks for it, and a confirmed one closes the field a moment later.
   derive isReceiptUnasked = sentId != "" and receiptId == "" and not failed(sent)
   derive activeReplyWaiting = (pending(sent) or isReceiptUnasked or receiptWaiting or hasConfirmedReceipt) and submittedDraft == replyId and submittedDraft != ""
-  derive replyWaiting = activeReplyWaiting or queuedOnRow.length > 0
+  derive replyWaiting = activeReplyWaiting or queuedOnRow.length > 0 or isGoalOutInField
   derive isReplyArriving = submittedDraft == replyId and (receiptWaiting or hasConfirmedReceipt)
   derive isSubmittedText = (isReplyArriving and submittedRevision == activeDraft.revision and submittedText == activeDraft.text) or queuedOnRow.filter(q => q.revision == activeDraft.revision and q.text == activeDraft.text).length > 0
   action choose(key: string, input: bool, row: string, title: string)

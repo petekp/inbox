@@ -1,0 +1,15 @@
+members App
+  // The press whose last delivery check failed. One under way has not worked yet, so the failure stands until one does.
+  state uncheckedId = ""
+  derive isCheckFailing = receiptId != "" and (failed(receipt) or uncheckedId == receiptId)
+  derive hasCheckWorked = receipt.id == receiptId and current(receipt) and not pending(receipt) and not failed(receipt)
+  task checkFailed when receiptId != "" and failed(receipt) and uncheckedId != receiptId
+    after(1, noteFailedCheck)
+  action noteFailedCheck
+    if failed(receipt)
+      uncheckedId = receiptId
+  task checkWorked when uncheckedId != "" and (uncheckedId != receiptId or hasCheckWorked)
+    after(1, forgetFailedCheck)
+  action forgetFailedCheck
+    if uncheckedId != receiptId or hasCheckWorked
+      uncheckedId = ""
