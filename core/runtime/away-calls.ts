@@ -1,6 +1,22 @@
-import type { AwayAnswer, AwayCall, AwayNote, AwaySentence, CallKind, LastHere, Session } from '../../types'
+import type {
+  AwayAnswer,
+  AwayCall,
+  AwayNote,
+  AwaySentence,
+  AwayWorkRead,
+  CallKind,
+  LastHere,
+  Session,
+} from '../../types'
 import { awayCallDue, emptyAwayNote, isAwayCallRunning, isNoteWatched } from '../domain/away-note'
-import { AWAY_SYSTEM, awayPrompt, checkedSentences, parseAwaySentences } from '../domain/away-sentences'
+import {
+  answerTaken,
+  AWAY_SYSTEM,
+  awayPrompt,
+  awayWorkRead,
+  checkedSentences,
+  parseAwaySentences,
+} from '../domain/away-sentences'
 import { absenceOf, leftAtOf } from '../domain/presence'
 import { heardCall } from './call-record'
 import type { UpdateHost } from './session-host'
@@ -65,7 +81,8 @@ function withCallMade<S extends Session>(
 
 /**
  * The session with the answer of its running call: the sentences the saved work bears out, or the ones it had when the
- * call failed or none of the new ones pass. `readAt` is when the call read the saved work.
+ * call failed or none of the new ones pass. `readAt` is when the call read the saved work, and `read` that work, for a
+ * host whose windows share the answer.
  */
 function answered<S extends Session>(
   s: S,
@@ -73,6 +90,7 @@ function answered<S extends Session>(
   answer: AwaySentence[] | null,
   readAt: number,
   watched: Watched,
+  read: AwayWorkRead[] | null,
 ): S {
   const o = s.ledger.overview
   const note = noteAbout(s, since)
@@ -84,7 +102,12 @@ function answered<S extends Session>(
   if (hasFailed) return withCallMade(s, since, { ...call, outcome: 'failed', endedAt }, null, watched)
 
   const isPartial = passing.length < answer.length
-  const written = { sentences: passing, coversTo: readAt, ...(isPartial ? { isPartial } : {}) }
+  const written = {
+    sentences: passing,
+    coversTo: readAt,
+    ...(isPartial ? { isPartial } : {}),
+    ...(read === null ? {} : { read }),
+  }
 
   return withCallMade(s, since, { ...call, outcome: 'answered', endedAt }, written, watched)
 }
@@ -130,7 +153,8 @@ function writeSentences<S extends Session>(host: AwayHost<S>): Promise<void> {
     const answer = heard.text === null ? null : parseAwaySentences(heard.text)
     const now = await host.now()
     const looks = await viewerLooks(host, now)
-    const saved = await host.update(x => answered(x, absence.at, answer, at, { now, looks }))
+    const read = host.shared ? awayWorkRead(o, absence) : null
+    const saved = await host.update(x => answered(x, absence.at, answer, at, { now, looks }, read))
     const note = noteAbout(saved, absence.at)
     const written = note?.held ?? note?.answer ?? null
     if (note?.call) await host.shared?.write({ since: absence.at, call: note.call, written })
@@ -172,7 +196,11 @@ async function takeShared<S extends Session>(host: AwayHost<S>, shared: SharedAw
   const isNews = theirs?.since === absence.at && isCallNews(theirs.call, absence.note?.call ?? null)
   if (theirs === null || !isNews) return
   const looks = await viewerLooks(host, now)
-  await host.update(x => withCallMade(x, absence.at, theirs.call, theirs.written, { now, looks }))
+  await host.update(x => {
+    const o = x.ledger.overview
+    const written = theirs.written && o ? answerTaken(theirs.written, o, absence) : theirs.written
+    return withCallMade(x, absence.at, theirs.call, written, { now, looks })
+  })
 }
 
 /**

@@ -27,7 +27,7 @@ import {
 } from './status-limits'
 import { withoutWaitingResult } from './goal-result'
 import { inferredGoal } from './status-inferred-goal'
-import { withFinishedKept, writeStillNeeds } from './status-steps'
+import { withFinishedKept, withPastNews, writeStillNeeds } from './status-steps'
 import { linksWith, withWorkMoved } from './status-work-links'
 
 /** The share of a GOAL line's words, as stems, that a goal must hold for the line to restate it. */
@@ -363,7 +363,7 @@ export function restoreGoal(o: SessionStatus): SessionStatus {
   return {
     ...withoutWaitingResult(o),
     goal: r.goal,
-    milestones: r.milestones,
+    milestones: withPastNews(o, r.milestones),
     serves,
     askSubjects: r.askSubjects,
     prSubjects: r.prSubjects,
@@ -395,5 +395,5 @@ export function setTypedGoal(o: SessionStatus, text: string, now: number): Sessi
     source: 'typed',
   }
 
-  return { ...withoutWaitingResult(o), goal, goalRemoved: null, goalRefused: null, serves: {} }
+  return { ...withFinishedKept(withoutWaitingResult(o)), goal, goalRemoved: null, goalRefused: null, serves: {} }
 }

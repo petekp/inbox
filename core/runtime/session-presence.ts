@@ -1,5 +1,5 @@
 import { absenceOf, AWAY_MS, isNoteOver, lastHereOf, leftAtOf, movesOf, noteSince } from '../domain/presence'
-import { awayWorkOf, emptyAwayNote, hasUncoveredChange, movedAt } from '../domain/away-note'
+import { awayWorkOf, coveredTo, emptyAwayNote, hasUncoveredChange, movedAt } from '../domain/away-note'
 import { isToldBy, moveThatRead, noteShownFrom } from '../domain/note-read'
 import { sliceHead } from '../domain/text'
 import { LOOK_MIN_MS } from '../domain/status-children'
@@ -170,7 +170,7 @@ function withNoteRead<S extends Watched>(before: Watched, after: S, startedAt: n
   if (!isShown || !isToldBy(absence.note, absence, after, endedAt)) return after
   const { back } = after.presence
   if (absence.endedAt === undefined) {
-    const seenTo = absence.note?.answer?.coversTo ?? endedAt
+    const seenTo = coveredTo(absence.note?.answer) ?? endedAt
     const note = { ...(noteSince(after, absence) ?? emptyAwayNote(absence.at)), seenTo }
     return { ...after, presence: { ...after.presence, awayNote: note } }
   }

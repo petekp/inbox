@@ -1,4 +1,4 @@
-import type { Absence, AwayCall, AwayNote, Milestone, Session, SessionStatus, Subject } from '../../types'
+import type { Absence, AwayAnswer, AwayCall, AwayNote, Milestone, Session, SessionStatus, Subject } from '../../types'
 import { absenceOf, AWAY_MS, lastHereOf } from './presence'
 import { nameKey } from './status-limits'
 
@@ -12,22 +12,25 @@ export const AWAY_CALL_LIMIT_MS = 3 * 60_000
 export type AwayWork = Subject | Milestone
 
 /** A finished step a revised goal carried over, with the time it finished in place of the time of the revision. */
-function asFinished(o: SessionStatus, m: Milestone): Milestone {
+export function asFinished(o: SessionStatus, m: Milestone): Milestone {
   const isCarried = m.closedAt !== null && m.closedAt < m.changedAt && m.changedAt === o.goal?.setAt
 
   return isCarried ? { ...m, changedAt: m.closedAt ?? m.changedAt } : m
 }
 
-/**
- * The goal's steps, and the finished ones of earlier goals that it does not name again. A goal that still waits for its
- * steps has only what finished under the goal before it.
- */
-function stepsOf(o: SessionStatus): Milestone[] {
-  const own = o.goal?.isAwaitingMilestones ? o.milestones.filter(m => m.status === 'done') : o.milestones
+/** The finished steps of earlier goals that the goal does not name again. */
+export function pastStepsOf(o: SessionStatus): Milestone[] {
   const isNamedAgain = (past: Milestone) =>
     o.milestones.some(m => m.id === past.id || nameKey(m.name) === nameKey(past.name))
 
-  return [...own.map(m => asFinished(o, m)), ...(o.pastSteps ?? []).filter(m => !isNamedAgain(m))]
+  return (o.pastSteps ?? []).filter(m => !isNamedAgain(m))
+}
+
+/** The goal's steps and `pastStepsOf`. A goal that still waits for its steps has only what finished under the goal before it. */
+function stepsOf(o: SessionStatus): Milestone[] {
+  const own = o.goal?.isAwaitingMilestones ? o.milestones.filter(m => m.status === 'done') : o.milestones
+
+  return [...own.map(m => asFinished(o, m)), ...pastStepsOf(o)]
 }
 
 /** The session's work. Work that moved into other work is told of there. */
@@ -61,7 +64,11 @@ export const isAwayCallRunning = (note: AwayNote | undefined, now: number): bool
 export const newSince = ({ at, endedAt, note }: Absence): number =>
   endedAt === undefined ? at : Math.max(at, note?.seenTo ?? -Infinity)
 
-/** Whether work changed that is new to the person, after `coversTo`, which is when the sentences read it. */
+/** Up to when `answer` covers every change the session holds. */
+export const coveredTo = (answer: AwayAnswer | null | undefined): number | undefined =>
+  answer?.missesFrom === undefined ? answer?.coversTo : Math.min(answer.coversTo, answer.missesFrom - 1)
+
+/** Whether work changed that is new to the person, after `coversTo`, up to when the sentences cover it. */
 export const hasUncoveredChange = (
   o: SessionStatus,
   absence: Absence,
@@ -117,7 +124,8 @@ export const hasAwayCallFailed = (note: AwayNote | undefined, now: number): bool
  * Why a call should write the sentences now, or null. `return`: the person came back to changes with no sentence.
  * `away`: work changed while they are away, between turns, and only in a session they have typed or pressed in. Apart
  * from the first call for a return, one runs at most each `AWAY_CALL_EVERY_MS`. A failed call is tried again after a
- * later turn, until a look has shown that it failed. `viewerLooks` is when each viewer in another app that shows the
+ * later turn, until a look has shown that it failed. Work that an answer from another window did not read makes only a
+ * `return` call due, or two windows with other work would each call every hour. `viewerLooks` is when each viewer in another app that shows the
  * Status opened it.
  */
 export function awayCallDue(s: Session, now: number, viewerLooks: readonly number[] = []): 'away' | 'return' | null {
@@ -126,8 +134,8 @@ export function awayCallDue(s: Session, now: number, viewerLooks: readonly numbe
   if (o === null || absence === null || absence.read !== null) return null
   const { note } = absence
   const call = note?.call ?? null
-  const coversTo = (note?.held ?? note?.answer)?.coversTo
-  if (isAwayCallRunning(note, now) || !hasUncoveredChange(o, absence, coversTo, now)) return null
+  const newest = note?.held ?? note?.answer
+  if (isAwayCallRunning(note, now) || !hasUncoveredChange(o, absence, coveredTo(newest), now)) return null
   const cameAt = cameBackAt(absence, looksUnderWay(o, viewerLooks))
   if (isReturnCallLeft(call, cameAt, now)) return 'return'
   const { isTurnRunning, isUpdating, turnsStarted } = s.presence
@@ -138,6 +146,7 @@ export function awayCallDue(s: Session, now: number, viewerLooks: readonly numbe
   if (isReplyUnread || isTooSoon || isRetryEarly) return null
   if (hasFailed && cameAt !== null) return 'return'
   const isStillAway = absence.endedAt === undefined && lastHereOf(s) !== null
+  const isChangedSince = hasUncoveredChange(o, absence, newest?.coversTo, now)
 
-  return isStillAway ? 'away' : null
+  return isStillAway && isChangedSince ? 'away' : null
 }

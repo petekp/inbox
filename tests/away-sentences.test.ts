@@ -1,5 +1,6 @@
 import { describe, expect } from 'claude-code/testing'
-import { absenceOf } from '../core/domain/presence'
+import { startSuggestion } from '../core/domain/goal-suggestions'
+import { absenceOf, AWAY_MS } from '../core/domain/presence'
 import {
   AWAY_SENTENCES,
   AWAY_WORK_CHARS,
@@ -9,13 +10,15 @@ import {
   parseAwaySentences,
 } from '../core/domain/away-sentences'
 import { hasUncoveredChange } from '../core/domain/away-note'
-import { removeGoal, setTypedGoal } from '../core/domain/status-goal-ops'
+import { removeGoal, restoreGoal, setTypedGoal } from '../core/domain/status-goal-ops'
+import { applyStatus } from '../core/domain/status-ops'
+import { stepBlocks } from '../core/domain/status-steps'
 import { upgradeStatus } from '../core/domain/status-upgrade'
 import type { Milestone, SessionStatus } from '../types'
 import { noteOf, said, withNote } from './away-helpers'
 import { LEFT, NOW, sessionOf, statusOf } from './steps-helpers'
 import { linked, MIN } from './status-goal-gate-world'
-import { after } from './status-helpers'
+import { after, NO_ASKS, opsOf } from './status-helpers'
 import { test } from './test-with-timeout'
 
 const work = (more: Partial<Milestone>): SessionStatus => {
@@ -155,29 +158,97 @@ describe('work finished under a goal that changed since', () => {
     }
   })
 
-  test('leaves when the person does not have it yet, unless the work that finished it says when they do', () => {
+  describe('that the person does not have yet', () => {
+    const RELEASED = 30 + AWAY_MS
     const waits = said('next', ['m1'], 'Your offline edits still wait for an install.')
-    const before = first()
-    const waiting = (more: Partial<Milestone>) => ({
-      ...before,
-      milestones: before.milestones.map(m => (m.id === 'm1' ? { ...m, ...more } : m)),
+    const waiting = (more: Partial<Milestone>) => {
+      const o = first()
+      return { ...o, milestones: o.milestones.map(m => (m.id === 'm1' ? { ...m, ...more } : m)) }
+    }
+    const WAITS: Partial<Milestone>[] = [{ stillNeeds: 'the next install' }, { text: 'merged, not installed' }]
+    const answeredGoal = (o: SessionStatus) => {
+      const read = setTypedGoal(o, 'Ship the shop', 28)
+      const answer = opsOf(
+        'DONE: m2 | photos import\nMILESTONE: working | Theme list\nMILESTONE: queued | Theme prices',
+      )
+      const written = applyStatus(read, { kind: 'ops', ops: answer }, 30, NO_ASKS)
+      if (written === null) throw new Error('the answer wrote no Status')
+      return written
+    }
+    const CHANGES: Record<string, (o: SessionStatus) => SessionStatus> = {
+      replaced: o => after(o, `DONE: s1 | ready\nDONE: m2 | photos import\nSERVES: s2 | -\n${NEXT}`, 30),
+      answered: answeredGoal,
+      removed: o => removeGoal(o, 30),
+      started: o =>
+        startSuggestion(
+          o,
+          { text: 'Shop open', evidence: 'themes are drawn', steps: ['Theme list', 'Theme prices'] },
+          30,
+        ),
+    }
+    const cases = WAITS.flatMap(more =>
+      Object.entries(CHANGES).map(([how, change]) => ({ how, o: change(waiting(more)) })),
+    )
+
+    test('is told of as still to come, in the note, the call and the page', () => {
+      for (const { how, o } of cases) {
+        const saved = upgradeStatus(JSON.parse(JSON.stringify(o)))
+        expect({ how, milestone: o.milestones.some(m => m.id === 'm1') }).toEqual({ how, milestone: false })
+        expect(saved?.pastSteps).toEqual(o.pastSteps)
+        expect(currentSentences({ sentences: [waits, synced], coversTo: 25 }, o)).toEqual([waits])
+        expect(awayPrompt(o, { at: 10, read: null }, 40)).toMatch(/m1 .*still needs: .*install/)
+        expect(stepBlocks(o).join('\n')).toMatch(/<not-in>\n(?:.*\n)*m1 \| Offline sync \| .*install/)
+      }
     })
-    for (const more of [{ stillNeeds: 'the next install' }, { text: 'merged, not installed' }]) {
-      const o = waiting(more)
-      expect(currentSentences({ sentences: [waits], coversTo: 25 }, o)).toEqual([waits])
-      const next = after(o, `DONE: s1 | ready\nDONE: m2 | photos import\nSERVES: s2 | -\n${NEXT}`, 30)
-      expect(currentSentences({ sentences: [waits, synced], coversTo: 25 }, next)).toEqual([])
-      const absence = { at: 10, read: null }
-      expect(awayPrompt(next, absence, 40)).not.toContain('install')
-    }
-    const served = after(first(), `SERVES: s1 | m2\nDONE: s1 | ready\nDONE: m2 | photos import`, 25)
-    const needy = {
-      ...served,
-      milestones: served.milestones.map(m => (m.id === 'm2' ? { ...m, stillNeeds: 'the next install' } : m)),
-    }
-    const byWork = after(needy, `SERVES: s2 | -\n${NEXT}`, 30)
-    expect(byWork.subjects.find(s => s.id === 's1')?.stillNeeds).toBe('the next install')
-    expect(byWork.pastSteps?.map(m => m.id)).toEqual(['m1'])
+
+    test('is told of as there once it was released while they were away', () => {
+      const absence = { at: 40, read: null }
+      for (const { o } of cases) {
+        expect(hasUncoveredChange(o, absence, null, RELEASED)).toBe(false)
+        const released = after(o, 'DONE: m1 | edits are kept offline', RELEASED)
+        expect(hasUncoveredChange(released, absence, null, RELEASED + 1)).toBe(true)
+        expect(checkedSentences([waits, synced], released)).toEqual([synced])
+        expect(awayPrompt(released, absence, RELEASED + 1)).toContain('m1')
+        expect(stepBlocks(released).join()).not.toContain('not-in')
+        expect(after(released, 'DONE: m1 | edits are kept offline', RELEASED + 2).pastSteps).toEqual(released.pastSteps)
+      }
+    })
+
+    test('keeps what changed since through an Undo and a later goal', () => {
+      const removed = after(removeGoal(waiting({ stillNeeds: 'the next install' }), 30), 'DONE: m1 | installed', 50)
+      const back = restoreGoal(removed)
+      expect(back.milestones.find(m => m.id === 'm1')).toMatchObject({ text: 'installed', changedAt: 50 })
+      expect(back.milestones.find(m => m.id === 'm1')?.stillNeeds).toBeUndefined()
+
+      const open = after(back, 'DONE: m2 | photos import\nSERVES: s2 | -\n' + NEXT, 60)
+      expect(hasUncoveredChange(open, { at: 40, read: null }, null, 55)).toBe(true)
+    })
+
+    test('is left out while the work that finished it says when they do', () => {
+      const served = after(
+        first(),
+        `SERVES: s1 | m2\nDONE: s1 | ready\nDONE: m2 | photos import | the next install`,
+        25,
+      )
+      for (const o of [
+        after(served, `SERVES: s2 | -\n${NEXT}`, 30),
+        after(setTypedGoal(served, 'Ship the shop', 28), 'MILESTONE: working | Theme list', 30),
+        removeGoal(served, 30),
+      ]) {
+        expect(o.subjects.find(s => s.id === 's1')?.stillNeeds).toBe('the next install')
+        expect(o.pastSteps?.map(m => m.id)).toEqual(['m1'])
+      }
+    })
+
+    test('leaves once a later step of its name takes its place', () => {
+      const replaced = after(
+        waiting({ stillNeeds: 'the next install' }),
+        `DONE: s1 | ready\nDONE: m2 | photos import\nSERVES: s2 | -\nGOAL: Themes in the shop | working Offline sync; queued Theme list`,
+        30,
+      )
+      expect(stepBlocks(replaced).join()).not.toContain('not-in')
+      expect(stepBlocks(removeGoal(replaced, 40)).join()).not.toContain('not-in')
+    })
   })
 
   test('does not count as changed when a revised goal names it again, and leaves when that goal opens it again', () => {

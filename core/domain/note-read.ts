@@ -1,5 +1,5 @@
 import type { Absence, AwayNote, Ledger, Move, Session } from '../../types'
-import { hasAwayCallFailed, hasUncoveredChange, isAwayCallRunning } from './away-note'
+import { coveredTo, hasAwayCallFailed, hasUncoveredChange, isAwayCallRunning } from './away-note'
 import { AWAY_MS, movesOf } from './presence'
 import { LOOK_MIN_MS } from './status-children'
 
@@ -35,7 +35,7 @@ export function moveThatRead(s: Watched, back: Absence, shownFrom: (at: number) 
     const startedAt = shownFrom(at)
     if (startedAt === null || at - noteShownFrom(back, startedAt) < LOOK_MIN_MS) return false
     const isReturn = at === back.endedAt
-    const hasNews = o !== null && hasUncoveredChange(o, back, back.note?.answer?.coversTo ?? at, at)
+    const hasNews = o !== null && hasUncoveredChange(o, back, coveredTo(back.note?.answer) ?? at, at)
 
     return isToldBy(back.note, back, s, at) && !(isReturn && hasNews)
   }
