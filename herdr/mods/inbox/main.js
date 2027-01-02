@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-02T02:26:22.398Z. 1516955 characters follow.
+// Built at 2027-01-02T03:34:49.803Z. 1520866 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -1775,36 +1775,6 @@ function editedPlanGoal(o, typed) {
   return { ...goal, text: typed, source: "typed", agentSetAt, ...isBackToFirstWords ? {} : { editedFrom } };
 }
 
-// ../core/domain/status-work-links.ts
-function changedLinks(links, change) {
-  const changed = Object.entries(links).map(([key, ids]) => [key, change(ids)]);
-  return Object.fromEntries(changed.filter(([, ids]) => ids.length > 0));
-}
-var withWorkLinks = (o, change) => ({
-  askSubjects: changedLinks(o.askSubjects, change),
-  prSubjects: changedLinks(o.prSubjects, change)
-});
-function savedWorkLinks(saved, gone = new Set) {
-  const links = typeof saved === "object" && saved !== null && !Array.isArray(saved) ? Object.entries(saved) : [];
-  const lists = links.map(([key, to]) => [key, [to].flat()]);
-  const kept = lists.map(([key, ids]) => [
-    key,
-    ids.filter((id) => typeof id === "string" && !gone.has(id))
-  ]);
-  return Object.fromEntries(kept.filter(([, ids]) => ids.length > 0));
-}
-
-// ../core/domain/status-milestone-work.ts
-function withoutLinksTo(o, milestones) {
-  const ids = new Set(milestones.map((m) => m.id));
-  const isKept = (to) => to === "none" || !/^m\d+$/.test(to) || ids.has(to);
-  return {
-    ...o,
-    serves: Object.fromEntries(Object.entries(o.serves).filter(([, to]) => isKept(to))),
-    ...withWorkLinks(o, (ids) => ids.filter(isKept))
-  };
-}
-
 // ../core/domain/away-note.ts
 var AWAY_CALL_EVERY_MS = 60 * 60000;
 var AWAY_CALL_LIMIT_MS = 3 * 60000;
@@ -1812,10 +1782,13 @@ function asFinished(o, m) {
   const isCarried = m.closedAt !== null && m.closedAt < m.changedAt && m.changedAt === o.goal?.setAt;
   return isCarried ? { ...m, changedAt: m.closedAt ?? m.changedAt } : m;
 }
+function pastStepsOf(o) {
+  const isNamedAgain = (past) => o.milestones.some((m) => m.id === past.id || nameKey(m.name) === nameKey(past.name) && (m.status === "done" || !past.stillNeeds));
+  return (o.pastSteps ?? []).filter((m) => !isNamedAgain(m));
+}
 function stepsOf(o) {
   const own = o.goal?.isAwaitingMilestones ? o.milestones.filter((m) => m.status === "done") : o.milestones;
-  const isNamedAgain = (past) => o.milestones.some((m) => m.id === past.id || nameKey(m.name) === nameKey(past.name));
-  return [...own.map((m) => asFinished(o, m)), ...(o.pastSteps ?? []).filter((m) => !isNamedAgain(m))];
+  return [...own.map((m) => asFinished(o, m)), ...pastStepsOf(o)];
 }
 var awayWorkOf = (o) => [...o.subjects.filter((x) => x.into === null), ...stepsOf(o)];
 function workCited(o, id) {
@@ -1826,6 +1799,7 @@ function workCited(o, id) {
 var movedAt = (x) => Math.max(x.changedAt, x.closedAt ?? -Infinity);
 var isAwayCallRunning = (note, now) => note?.call?.outcome === "running" && now - note.call.askedAt < AWAY_CALL_LIMIT_MS;
 var newSince = ({ at, endedAt, note }) => endedAt === undefined ? at : Math.max(at, note?.seenTo ?? -Infinity);
+var coveredTo = (answer) => answer?.missesFrom === undefined ? answer?.coversTo : Math.min(answer.coversTo, answer.missesFrom - 1);
 var hasUncoveredChange = (o, absence, coversTo, now) => hasChangeAfter(o, absence, Math.max(newSince(absence), coversTo ?? -Infinity), now);
 function hasChangeAfter(o, absence, after, now) {
   const until = absence.endedAt ?? absence.read?.at ?? now;
@@ -1892,13 +1866,35 @@ function stepOf(m) {
 var isHeldByAsk = (o, m, links, isPicked) => Object.entries(links).some(([ask, held]) => isPicked(ask) && held.some((id) => id === m.id || o.serves[id] === m.id));
 var doneUnder = (o, m) => o.subjects.filter((s) => s.status === "done" && s.into === null && o.serves[s.id] === m.id);
 var isNeedOnWork = (o, m) => doneUnder(o, m).some((s) => s.stillNeeds);
+var needOfStep = (m) => isInUse(m) ? "" : m.stillNeeds ?? m.text;
 function withPastSteps(o) {
-  const done = o.milestones.filter((m) => isInUse(m) && !isNeedOnWork(o, m)).map((m) => ({ ...m, changedAt: Math.min(m.changedAt, m.closedAt ?? m.changedAt) }));
-  if (done.length === 0)
-    return o;
-  const ids = new Set(done.map((m) => m.id));
-  return { ...o, pastSteps: [...(o.pastSteps ?? []).filter((m) => !ids.has(m.id)), ...done].slice(-PAST_STEPS_KEPT) };
+  const typedAt = o.goal?.isAwaitingMilestones ? o.goal.setAt : -Infinity;
+  const keptIds = new Set(o.pastSteps?.map((m) => m.id));
+  const hasUnlinkedNeed = o.subjects.some((s) => s.status === "done" && s.into === null && s.stillNeeds && o.serves[s.id] === undefined);
+  const isNeedUnclear = (m) => typedAt !== -Infinity && hasUnlinkedNeed && needOfStep(m) === "" && doneUnder(o, m).length === 0;
+  const isKeptAlready = (m) => m.status === "done" && m.changedAt <= typedAt && keptIds.has(m.id);
+  const current = o.milestones.filter((m) => !isKeptAlready(m));
+  const done = current.filter((m) => m.status === "done" && !isFiledForLater(m) && !isNeedOnWork(o, m) && !isNeedUnclear(m)).map((m) => {
+    const stillNeeds = needOfStep(m);
+    return { ...asFinished(o, m), ...stillNeeds === "" ? {} : { stillNeeds } };
+  });
+  const ids = new Set(current.map((m) => m.id));
+  const doneNames = new Set(current.filter((m) => m.status === "done").map((m) => nameKey(m.name)));
+  const isReplaced = (m) => ids.has(m.id) || needOfStep(m) !== "" && doneNames.has(nameKey(m.name));
+  const past = o.pastSteps ?? [];
+  const kept = past.filter((m) => !isReplaced(m));
+  const isSame = done.length === 0 && kept.length === past.length;
+  return isSame ? o : { ...o, pastSteps: withinKept([...kept, ...done]) };
 }
+function withinKept(steps) {
+  const over = Math.max(0, steps.length - PAST_STEPS_KEPT);
+  const oldestInUse = new Set(steps.filter((m) => needOfStep(m) === "").slice(0, over));
+  return steps.filter((m) => !oldestInUse.has(m)).slice(-PAST_STEPS_KEPT);
+}
+var withPastNews = (o, milestones) => milestones.map((m) => {
+  const past = o.pastSteps?.find((x) => x.id === m.id);
+  return m.status === "done" && past !== undefined && past.changedAt > m.changedAt ? past : m;
+});
 var withFinishedKept = (o) => withPastSteps(withNeedsOnWork(o));
 function withNeedsOnWork(o) {
   const needOf = new Map(o.milestones.flatMap((m) => {
@@ -1920,7 +1916,41 @@ function notInYet(o) {
   const isUnmet = (w) => w.status === "done" && Boolean(w.stillNeeds);
   const subjects = o.subjects.filter((s) => isUnmet(s) && s.into === null);
   const milestones = o.milestones.filter((m) => isUnmet(m) && !isNeedOnWork(o, m));
-  return [...subjects, ...milestones].map(({ id, name, stillNeeds = "" }) => ({ id, name, stillNeeds }));
+  return [...subjects, ...milestones, ...pastStepsOf(o).filter(isUnmet)].map(({ id, name, stillNeeds = "" }) => ({
+    id,
+    name,
+    stillNeeds
+  }));
+}
+
+// ../core/domain/status-work-links.ts
+function changedLinks(links, change) {
+  const changed = Object.entries(links).map(([key, ids]) => [key, change(ids)]);
+  return Object.fromEntries(changed.filter(([, ids]) => ids.length > 0));
+}
+var withWorkLinks = (o, change) => ({
+  askSubjects: changedLinks(o.askSubjects, change),
+  prSubjects: changedLinks(o.prSubjects, change)
+});
+function savedWorkLinks(saved, gone = new Set) {
+  const links = typeof saved === "object" && saved !== null && !Array.isArray(saved) ? Object.entries(saved) : [];
+  const lists = links.map(([key, to]) => [key, [to].flat()]);
+  const kept = lists.map(([key, ids]) => [
+    key,
+    ids.filter((id) => typeof id === "string" && !gone.has(id))
+  ]);
+  return Object.fromEntries(kept.filter(([, ids]) => ids.length > 0));
+}
+
+// ../core/domain/status-milestone-work.ts
+function withoutLinksTo(o, milestones) {
+  const ids = new Set(milestones.map((m) => m.id));
+  const isKept = (to) => to === "none" || !/^m\d+$/.test(to) || ids.has(to);
+  return {
+    ...o,
+    serves: Object.fromEntries(Object.entries(o.serves).filter(([, to]) => isKept(to))),
+    ...withWorkLinks(o, (ids) => ids.filter(isKept))
+  };
 }
 
 // ../core/domain/status-goal-ops.ts
@@ -1961,7 +1991,7 @@ function restoreGoal(o) {
   return {
     ...withoutWaitingResult(o),
     goal: r.goal,
-    milestones: r.milestones,
+    milestones: withPastNews(o, r.milestones),
     serves,
     askSubjects: r.askSubjects,
     prSubjects: r.prSubjects,
@@ -1988,7 +2018,10 @@ function setTypedGoal(o, text, now) {
     isAwaitingMilestones: true,
     source: "typed"
   };
-  return { ...withoutWaitingResult(o), goal, goalRemoved: null, goalRefused: null, serves: {} };
+  const kept = withFinishedKept(withoutWaitingResult(o));
+  const doneIds = new Set([...kept.subjects, ...kept.milestones].filter((x) => x.status === "done").map((x) => x.id));
+  const serves = Object.fromEntries(Object.entries(kept.serves).filter(([id, to]) => doneIds.has(id) && doneIds.has(to)));
+  return { ...kept, goal, goalRemoved: null, goalRefused: null, serves };
 }
 
 // ../core/domain/status-next-goal.ts
@@ -2071,7 +2104,14 @@ function undoStart(o) {
   const subjectIds = new Set(o.subjects.map((s) => s.id));
   const serves = Object.fromEntries(Object.entries(before.serves).filter(([id]) => subjectIds.has(id)));
   const undone = [...withoutUndoneGoal(o, o.goal.text).undoneGoals ?? [], { text: o.goal.text, setAt: o.goal.setAt }];
-  return { ...rest, ...before, serves, goalRefused: null, undoneGoals: undone.slice(-REMOVED_KEPT) };
+  return {
+    ...rest,
+    ...before,
+    milestones: withPastNews(o, before.milestones),
+    serves,
+    goalRefused: null,
+    undoneGoals: undone.slice(-REMOVED_KEPT)
+  };
 }
 var restatesUndoneGoal = (o, text) => (o.undoneGoals ?? []).some((g) => restatesGoal(text, g.text));
 function withoutUndoneGoal(o, text) {
@@ -3964,7 +4004,16 @@ function pageWords(o) {
     return [m.id, m.name, m.status, m.text, step?.who, step?.work, step?.next, m.stillNeeds];
   });
   const choices = o.decided?.map((d) => [d.at, d.what, d.why]);
-  return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones, choices, o.suggestions]);
+  return JSON.stringify([
+    o.head,
+    subjects,
+    o.goal?.text,
+    o.goal?.metAt,
+    milestones,
+    notInYet(o),
+    choices,
+    o.suggestions
+  ]);
 }
 function withChangeNoted(before, after, isActive, now) {
   if (after === null)
@@ -5313,7 +5362,7 @@ function moveThatRead(s, back, shownFrom) {
     if (startedAt === null || at - noteShownFrom(back, startedAt) < LOOK_MIN_MS)
       return false;
     const isReturn = at === back.endedAt;
-    const hasNews = o !== null && hasUncoveredChange(o, back, back.note?.answer?.coversTo ?? at, at);
+    const hasNews = o !== null && hasUncoveredChange(o, back, coveredTo(back.note?.answer) ?? at, at);
     return isToldBy(back.note, back, s, at) && !(isReturn && hasNews);
   };
   return movesOf(s, back).find(isReadBy) ?? null;
@@ -8222,6 +8271,24 @@ function goalFields(o, subjects) {
   };
 }
 
+// ../core/domain/status-not-started.ts
+var NOT_STARTED_TEXTS = ["not started", "not started yet"];
+var saysNotStarted = (text) => NOT_STARTED_TEXTS.some((known) => hasSameWords(text, known));
+function queued(work, before) {
+  const was = before.find((x) => x.id === work.id);
+  const isAsBefore = was?.status === "queued" && hasSameWords(was.text, work.text);
+  return { ...work, status: "queued", ...isAsBefore ? { changedAt: was.changedAt } : {} };
+}
+function withQueuedWhereUnstarted(o, before, isRunning) {
+  const helped = new Set(o.children.filter(isRunning).map((c) => c.subjectId));
+  const isUnstarted = (x) => x.status === "working" && saysNotStarted(x.text);
+  const subjects = o.subjects.map((s) => isUnstarted(s) && !helped.has(s.id) ? queued(s, before?.subjects ?? []) : s);
+  const hasBegun = (s) => ["working", "done"].includes(s.status) || helped.has(s.id);
+  const begun = new Set(subjects.filter(hasBegun).map((s) => o.serves[s.id]));
+  const milestones = o.milestones.map((m) => isUnstarted(m) && !begun.has(m.id) ? queued(m, before?.milestones ?? []) : m);
+  return { subjects, milestones };
+}
+
 // ../core/domain/status-upgrade.ts
 var CHILD_KINDS = ["subagent", "workflow", "delegate"];
 var DELEGATE_STATES = ["working", "blocked", "finished"];
@@ -8360,9 +8427,10 @@ function upgradeStatus(saved) {
   const children = Array.isArray(o.children) ? o.children.map(childOf).filter((c) => c !== null) : [];
   const goal = goalFields(o, subjects);
   const dropped = droppedMilestoneIds(goal.milestones);
+  const isRunning = (c) => c.endedAt === null;
+  const work = withQueuedWhereUnstarted({ ...goal, subjects, children }, null, isRunning);
   return {
     head: "head" in o ? headOf(o.head) : headOfGoal(o.goal),
-    subjects,
     children,
     askSubjects: savedWorkLinks(o.askSubjects, dropped),
     prSubjects: savedWorkLinks(o.prSubjects, dropped),
@@ -8376,6 +8444,7 @@ function upgradeStatus(saved) {
     changedAt: time2(o.changedAt),
     quietCalls: time2(o.quietCalls) ?? 0,
     ...goal,
+    ...work,
     ...decisionsOf(o.decided, o.decidedSeenAt)
   };
 }
@@ -8538,6 +8607,12 @@ var isTime2 = (v) => typeof v === "number" && Math.abs(v) <= MAX_DATE_MS;
 var isListOf = (v, isWhole) => Array.isArray(v) && v.every(isWhole);
 var KINDS2 = { "use-now": true, next: true, "went-wrong": true };
 var OUTCOMES = { running: true, answered: true, failed: true };
+var WORK_STATES = {
+  open: true,
+  "still-to-come": true,
+  "in-use": true,
+  dropped: true
+};
 var isKeyOf = (v, keys) => typeof v === "string" && Object.hasOwn(keys, v);
 function isPiece(v) {
   const piece = fieldsOf2(v);
@@ -8546,6 +8621,10 @@ function isPiece(v) {
 function isSentence(v) {
   const x = fieldsOf2(v);
   return x !== null && isKeyOf(x.kind, KINDS2) && typeof x.text === "string" && isListOf(x.cites, (id) => typeof id === "string");
+}
+function isWorkRead(v) {
+  const work = fieldsOf2(v);
+  return work !== null && typeof work.name === "string" && isKeyOf(work.state, WORK_STATES);
 }
 function isCall(v) {
   const call = fieldsOf2(v);
@@ -8556,7 +8635,10 @@ function isAnswer(v) {
   if (answer === null)
     return false;
   const isPartialKnown = answer.isPartial === undefined || answer.isPartial === true;
-  return isTime2(answer.coversTo) && isListOf(answer.sentences, isSentence) && isPartialKnown;
+  const isReadKnown = answer.read === undefined || isListOf(answer.read, isWorkRead);
+  const isMissKnown = answer.missesFrom === undefined || isTime2(answer.missesFrom);
+  const isCoverKnown = isTime2(answer.coversTo) && isReadKnown && isMissKnown;
+  return isCoverKnown && isListOf(answer.sentences, isSentence) && isPartialKnown;
 }
 function isAwayNote(v) {
   const note = fieldsOf2(v);
@@ -9161,7 +9243,7 @@ function toldOf(o, absence, now) {
   };
   const newOf = (answer) => currentSentences(answer, o).filter((x) => since === absence.at || x.cites.some(isNewWork));
   const titled = (title) => ({ title, sentences: [], later: null, isArrived: false });
-  const hasMore = (answer) => hasUncoveredChange(o, absence, answer?.coversTo, now);
+  const hasMore = (answer) => hasUncoveredChange(o, absence, coveredTo(answer), now);
   const laterOf = (answer) => hasMore(answer) || answer?.isPartial ? LATER_TEXT : null;
   const readOf = (answer) => {
     const sentences = hasMore(answer) ? currentSentences(answer, o) : [];

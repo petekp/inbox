@@ -27,6 +27,8 @@ Part of [the look map](../looks.md#files).
 | `core/domain/status-head-ops.ts` | Shared module. When a HEAD line replaces the head, and when an answer clears the head's description. |
 | `core/domain/status-goal-ops.ts` | Shared module. How an answer and the goal's presses change the goal: GOAL and RETIRE lines, MILESTONE and SERVES lines, milestones moved by id, met, Remove goal and its Undo, and a typed goal. |
 | `core/domain/status-inferred-goal.ts` | Shared module. The goal a GOAL line sets, with its milestones. |
+| `core/domain/status-late-answer.ts` | Shared module. `lateAnswer`: the lines of a Status answer that judged a goal or milestone that changed after the call read it. |
+| `core/domain/status-not-started.ts` | Shared module. Saves work as queued while its text says only that it has not started and no helper works on it. |
 | `core/domain/status-agent-goal.ts` | Shared module. `withAgentGoal`: the Status with the goal and milestones a `set_milestones` call gives, or why it refuses them. |
 | `core/domain/status-agent-plan.ts` | Shared module. What the milestones the agent set hold against the Status call, the line that tells the call so, the text that tells the agent the work left them, and when they become the inbox model's. |
 | `core/runtime/set-milestones-tool.ts` | Shared module. The `set_milestones` tool's description and the answer that sets the goal and its milestones. |

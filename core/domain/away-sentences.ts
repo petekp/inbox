@@ -1,7 +1,15 @@
-import type { Absence, AwayAnswer, AwayPiece, AwaySentence, SessionStatus, SubjectStatus } from '../../types'
+import type {
+  Absence,
+  AwayAnswer,
+  AwayPiece,
+  AwaySentence,
+  AwayWorkRead,
+  SessionStatus,
+  SubjectStatus,
+} from '../../types'
 import { awayWorkOf, movedAt, workCited } from './away-note'
 import type { AwayWork } from './away-note'
-import { hasSameWords, isFiledForLater, isOpen, NL, stem, stems, VERSION, words } from './status-limits'
+import { hasSameWords, isFiledForLater, isOpen, nameKey, NL, stem, stems, VERSION, words } from './status-limits'
 import { sliceHead } from './text'
 
 /** The most sentences the note holds. */
@@ -58,19 +66,23 @@ function workLine(x: AwayWork, since: number): string {
   return facts.filter(Boolean).join(' | ')
 }
 
-/** The first of `lines` that fit in `limit` characters. */
-function fitting(lines: string[], limit: number): string[] {
-  let left = limit
-  const cut = lines.findIndex(line => (left -= line.length + 1) < 0)
+/** The work that changed or is open, newest change first. */
+const workToTell = (o: SessionStatus, absence: Absence): AwayWork[] =>
+  awayWorkOf(o)
+    .filter(x => isOpen(x) || movedAt(x) > absence.at)
+    .sort((x, y) => movedAt(y) - movedAt(x))
 
-  return cut < 0 ? lines : lines.slice(0, cut)
+/** As much of `workToTell` as fits in `AWAY_WORK_CHARS`. */
+function workTold(o: SessionStatus, absence: Absence): AwayWork[] {
+  const work = workToTell(o, absence)
+  let left = AWAY_WORK_CHARS
+  const cut = work.findIndex(x => (left -= workLine(x, absence.at).length + 1) < 0)
+
+  return cut < 0 ? work : work.slice(0, cut)
 }
 
 /** What the call reads: the goal, the work that changed or is open, newest first, and what the replies said of it. */
 export function awayPrompt(o: SessionStatus, absence: Absence, now: number): string {
-  const told = awayWorkOf(o)
-    .filter(x => isOpen(x) || movedAt(x) > absence.at)
-    .sort((x, y) => movedAt(y) - movedAt(x))
   const pieces = [...(absence.note?.pieces ?? [])].reverse()
   const hours = Math.max(1, Math.round((now - absence.at) / (60 * 60_000)))
 
@@ -79,10 +91,7 @@ export function awayPrompt(o: SessionStatus, absence: Absence, now: number): str
     ...(o.goal ? ['', `The goal: ${sliceHead(oneLine(o.goal.text), GOAL_CHARS)}`] : []),
     '',
     'Saved work, newest change first:',
-    ...fitting(
-      told.map(x => workLine(x, absence.at)),
-      AWAY_WORK_CHARS,
-    ),
+    ...workTold(o, absence).map(x => workLine(x, absence.at)),
     ...(pieces.length === 0
       ? []
       : ['', 'How the replies about it began, newest first:', ...pieces.map(p => `- ${p.text}`)]),
@@ -126,6 +135,43 @@ export function isInUse(x: AwayWork): boolean {
   const needs = needsOf(x)
 
   return x.status === 'done' && needs === '' && !isFiledForLater(x) && !NOT_THERE_YET.test(x.text)
+}
+
+const stateOf = (x: AwayWork): AwayWorkRead['state'] => {
+  if (isOpen(x)) return 'open'
+  if (x.status === 'dropped') return 'dropped'
+
+  return isInUse(x) ? 'in-use' : 'still-to-come'
+}
+
+/**
+ * The work a call about `absence` is for, as its answer keeps it. It holds the work that `AWAY_WORK_CHARS` cuts too, so
+ * two windows with the same work agree on what the answer covers.
+ */
+export const awayWorkRead = (o: SessionStatus, absence: Absence): AwayWorkRead[] =>
+  workToTell(o, absence).map(x => ({ name: nameKey(x.name), state: stateOf(x) }))
+
+/**
+ * `answer`, from a call that another window made, for the copy `o` of this one. The call covers work of this copy when
+ * it read work of that name in the same state or further on, or when the person has read of it here. An answer that does
+ * not say what it read covers all of it.
+ */
+export function answerTaken(answer: AwayAnswer, o: SessionStatus, absence: Absence): AwayAnswer {
+  const { missesFrom: _, ...taken } = answer
+  const { read } = taken
+  if (read === undefined) return taken
+  const isRead = (x: AwayWork) => {
+    const state = stateOf(x)
+    const states = read.filter(r => r.name === nameKey(x.name)).map(r => r.state)
+    const isReadFurtherOn = state === 'open' || (state === 'still-to-come' && states.includes('in-use'))
+    return states.includes(state) || (states.length > 0 && isReadFurtherOn)
+  }
+  const toldTo = Math.max(absence.at, absence.note?.seenTo ?? -Infinity)
+  const missed = awayWorkOf(o)
+    .filter(x => movedAt(x) > toldTo && movedAt(x) <= answer.coversTo && !isRead(x))
+    .map(movedAt)
+
+  return missed.length === 0 ? taken : { ...taken, missesFrom: Math.min(...missed) }
 }
 
 /** Whether work `x` is still to reach the person. */

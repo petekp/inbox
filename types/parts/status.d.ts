@@ -262,7 +262,7 @@ export type SessionStatus = {
   milestones: Milestone[]
   /**
    * The newest finished milestones of goals that changed since, oldest first, for what tells the person what finished
-   * while they were away. Absent until a goal with one changes, and in a Status an earlier build saved.
+   * while they were away. One the person does not have yet has `stillNeeds`, which a later DONE line changes. Absent until a goal with one changes, and in a Status an earlier build saved.
    */
   pastSteps?: Milestone[]
   nextMilestoneId: number
