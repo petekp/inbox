@@ -23,7 +23,7 @@ The marks:
 | Mark | Meaning | Source |
 | --- | --- | --- |
 | ● | Work being done now in this session. It moves while the turn runs or a child under it works, and stays still between turns. | Model's status `working` |
-| ○ | Work the session will do, not being worked on now: not started yet, or set aside | `queued` |
+| ○ | Work the session will do, not being worked on now: not started yet, or set aside | `queued`. Code also saves `working` as `queued` while the text says only "Not started" and no helper works on it |
 | ◌ | Work that waits on something outside the session, such as another team or a build | `waits-on-other` |
 | ✓ | Delivered | `done` |
 | ✗ | Dropped, with why | `dropped` |

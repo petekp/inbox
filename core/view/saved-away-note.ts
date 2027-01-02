@@ -1,4 +1,4 @@
-import type { AwayCall, AwayNote, AwaySentence } from '../../types'
+import type { AwayCall, AwayNote, AwaySentence, AwayWorkRead } from '../../types'
 
 type Fields = Record<string, unknown>
 
@@ -13,6 +13,13 @@ const isListOf = (v: unknown, isWhole: (x: unknown) => boolean): boolean => Arra
 
 const KINDS: Record<AwaySentence['kind'], true> = { 'use-now': true, next: true, 'went-wrong': true }
 const OUTCOMES: Record<AwayCall['outcome'], true> = { running: true, answered: true, failed: true }
+
+const WORK_STATES: Record<AwayWorkRead['state'], true> = {
+  open: true,
+  'still-to-come': true,
+  'in-use': true,
+  dropped: true,
+}
 
 const isKeyOf = (v: unknown, keys: object): boolean => typeof v === 'string' && Object.hasOwn(keys, v)
 
@@ -33,6 +40,12 @@ function isSentence(v: unknown): boolean {
   )
 }
 
+function isWorkRead(v: unknown): boolean {
+  const work = fieldsOf(v)
+
+  return work !== null && typeof work.name === 'string' && isKeyOf(work.state, WORK_STATES)
+}
+
 function isCall(v: unknown): boolean {
   const call = fieldsOf(v)
 
@@ -50,8 +63,11 @@ function isAnswer(v: unknown): boolean {
   const answer = fieldsOf(v)
   if (answer === null) return false
   const isPartialKnown = answer.isPartial === undefined || answer.isPartial === true
+  const isReadKnown = answer.read === undefined || isListOf(answer.read, isWorkRead)
+  const isMissKnown = answer.missesFrom === undefined || isTime(answer.missesFrom)
+  const isCoverKnown = isTime(answer.coversTo) && isReadKnown && isMissKnown
 
-  return isTime(answer.coversTo) && isListOf(answer.sentences, isSentence) && isPartialKnown
+  return isCoverKnown && isListOf(answer.sentences, isSentence) && isPartialKnown
 }
 
 /** Whether `v` is a whole `AwayNote`, as a session saves it. */

@@ -1,7 +1,7 @@
 import type { Milestone, SessionStatus, Subject } from '../../types'
-import { canUndoStart, restatesUndoneGoal, withStartSettled, withSuggestionLines } from './goal-suggestions'
+import { withStartSettled, withSuggestionLines } from './goal-suggestions'
 import type { Op, StatusAnswer } from './status'
-import { isAgentsChange, isSetByAgent } from './status-agent-plan'
+import { isAgentsChange } from './status-agent-plan'
 import { isSubjectSeen } from './status-children'
 import {
   clipWords,
@@ -29,8 +29,10 @@ import {
 } from './status-goal-ops'
 import { withReleaseSettled } from './status-goal-gate'
 import { headAfterLine, withStaleDescriptionCleared } from './status-head-ops'
+import { isRemovedSinceRead, lateAnswer } from './status-late-answer'
 import { openedAtOf, settleGoal, withKeptOpenMilestones } from './status-milestone-work'
 import { withNoGoalNoted, withRemovalChecked } from './status-next-goal'
+import { withUnstartedQueued } from './status-not-started'
 import { holdingPrRefs, linkedPrRef, NO_PRS } from './status-prs'
 import type { StatusPrs } from './status-prs'
 import {
@@ -39,6 +41,7 @@ import {
   withDecision,
   withoutAnsweredSteps,
   withoutOutdatedSteps,
+  withPastStepDone,
   writeStep,
   writeStillNeeds,
 } from './status-steps'
@@ -72,24 +75,17 @@ const OP_ORDER: Record<Op['kind'], number> = {
   'no-suggest': 4,
 }
 
-const GOAL_LINES: ReadonlySet<Op['kind']> = new Set(['goal', 'retire'])
-/** The lines that name only milestones. A SET, DONE, DROP, WAS or LINK line may name a subject instead. */
-const MILESTONE_LINES: ReadonlySet<Op['kind']> = new Set(['milestone', 'serves', 'next', 'step'])
+const NOTHING_HELD: ReadonlySet<string> = new Set()
 
 /**
  * The list after `ops`, applied at `now`. `askIds` are the open asks and `prs` the session's PRs: a LINK may name an
  * open one, and the links of closed asks and ended PRs go. A line that names an id or a name the list does not hold, or an ask or a PR that
  * is not open, changes nothing. A GOAL line that restates a goal just set gives its milestones, so the SERVES lines
- * that name them link. A GOAL or RETIRE line from a call that read the Status before the person removed the goal changes
- * nothing: the call judged a goal that is gone, and the next call reads the removal. `readRemovedAt` is when the person
- * removed the goal of the removal the call read, or null when it read none. Beside a GOAL line code refused that names
- * another goal, as `namesOtherGoal` says, a MILESTONE or SERVES line for a milestone the goal lacks changes nothing,
- * since it belongs to the refused goal, unless the goal waits for its milestones, which MILESTONE lines give it.
- * Nor does any line for a goal or a milestone from a call that read the Status before the agent set another goal,
- * or the person started a suggested one or took it off: a milestone it calls done was done for the goal it read. When
- * the agent's plan is in place, a line for a milestone missing from `readMilestones`, or whose `name` or `changedAt`
- * differs from it, changes nothing, while lines for untouched milestones still apply. A GOAL line for a started goal the
- * person took off changes nothing.
+ * that name them link. `readRemovedAt` is when the person removed the goal of the removal the call read, or null when it
+ * read none. Beside a GOAL line code refused that names another goal, as `namesOtherGoal` says, a MILESTONE or SERVES
+ * line for a milestone the goal lacks changes nothing, since it belongs to the refused goal, unless the goal waits for
+ * its milestones, which MILESTONE lines give it. A line that judged a goal or a milestone that changed after the call
+ * read it changes nothing, as `lateAnswer` says, while lines for untouched milestones still apply.
  */
 export function applyOps(
   last: SessionStatus | null,
@@ -190,33 +186,13 @@ export function applyOps(
   })
   /** The name of each milestone an applied GOAL line replaced, by the id the call read, so a later SERVES, NEXT, LINK or WAS line that names the kept milestone by id still finds it. */
   const replacedMilestones = new Map<string, string>()
-  const isGoalRemovedSinceRead = last?.goal === null && isRemovedSinceRead(last, readRemovedAt)
-  const isPlannedGoalSetSinceRead =
-    last !== null && (isSetByAgent(last) || canUndoStart(last)) && last.goal?.setAt !== readSetAt
-  const isStartUndoneSinceRead =
-    readSetAt !== null && last?.goal?.setAt !== readSetAt && (last?.undoneGoals ?? []).some(g => g.setAt >= readSetAt)
-  const isOtherGoalRead = isPlannedGoalSetSinceRead || isStartUndoneSinceRead
-  const readById = new Map(readMilestones.map(m => [m.id, m]))
-  const staleMilestones = new Set(
-    last !== null && isSetByAgent(last)
-      ? last.milestones
-          .filter(m => {
-            const was = readById.get(m.id)
-            return was === undefined || nameKey(was.name) !== nameKey(m.name) || was.changedAt !== m.changedAt
-          })
-          .map(m => m.id)
-      : [],
-  )
-  const isOfEarlierGoal = (op: Op) =>
-    (isGoalRemovedSinceRead && GOAL_LINES.has(op.kind)) ||
-    (isOtherGoalRead && (GOAL_LINES.has(op.kind) || MILESTONE_LINES.has(op.kind)))
-  const setsUndoneGoal = (op: Op) => op.kind === 'goal' && last !== null && restatesUndoneGoal(last, op.text)
-  const judged = ops.filter(op => !isOfEarlierGoal(op) && !setsUndoneGoal(op))
+  const late = lateAnswer(last, { setAt: readSetAt, removedAt: readRemovedAt, milestones: readMilestones })
+  const judged = ops.filter(late.applies)
   /** The milestone a line names, or null when the line is from a call that read another goal or a stale version of it. */
   const milestoneIn = (ref: string) => {
-    if (isOtherGoalRead) return null
+    if (late.isOtherGoalRead) return null
     const m = findMilestone(o, ref)
-    return m && !staleMilestones.has(m.id) ? m : null
+    return m && !late.isStale(m) ? m : null
   }
   const ordered = withRestatedGoalAsMilestones(last, judged, readSetAt)
     .map((op, n) => ({ op, n }))
@@ -257,11 +233,11 @@ export function applyOps(
       const line = op.kind === 'serves' && op.milestone !== null ? { ...op, milestone: keptRef(op.milestone) } : op
       if (line.kind === 'milestone') {
         const known = findMilestone(o, line.name)
-        if (known && staleMilestones.has(known.id)) continue
+        if (known && late.isStale(known)) continue
       }
       if (line.kind === 'serves' && line.milestone !== null) {
         const target = findMilestone(o, line.milestone)
-        if (target && staleMilestones.has(target.id)) continue
+        if (target && late.isStale(target)) continue
       }
       if (op.kind === 'goal' || op.kind === 'retire') {
         for (const each of ops) if (each.kind === 'step') writeStepOf(each)
@@ -282,13 +258,17 @@ export function applyOps(
     } else if (op.kind === 'link') {
       const child = o.children.find(c => c.id === op.ref)
       const subject = find(op.subject)
-      const foundMilestone = subject || isOtherGoalRead ? null : linkableMilestone(o, op.subject)
-      const milestone = foundMilestone && !staleMilestones.has(foundMilestone.id) ? foundMilestone : null
+      const isMilestoneLate = late.isOtherGoalRead || late.isMetPlanChanged
+      const foundMilestone = subject || isMilestoneLate ? null : linkableMilestone(o, op.subject)
+      const milestone = foundMilestone && !late.isStale(foundMilestone) ? foundMilestone : null
       const linked = subject ?? milestone
+      const holdsMetStep =
+        late.isMetPlanChanged && o.milestones.some(m => m.status === 'done' && m.id === o.serves[subject?.id ?? ''])
       if (child && subject) {
         if (child.subjectId !== null && child.subjectId !== subject.id) child.movedAt = now
         child.subjectId = subject.id
-      } else if (linked && askIds.has(op.ref)) o.askSubjects[op.ref] = linksWith(o.askSubjects[op.ref] ?? [], linked.id)
+      } else if (linked && holdsMetStep) continue
+      else if (linked && askIds.has(op.ref)) o.askSubjects[op.ref] = linksWith(o.askSubjects[op.ref] ?? [], linked.id)
       else if (linked) {
         const pr = linkedPrRef(op.ref, prs.open)
         if (pr !== null) o.prSubjects[pr] = linksWith(o.prSubjects[pr] ?? [], linked.id)
@@ -318,10 +298,12 @@ export function applyOps(
     } else {
       const s = find(op.ref)
       const milestone = s ? null : milestoneIn(op.ref)
-      if (milestone && isAgentsChange(o, milestone, op.kind)) continue
+      const isReopening = late.isMetPlanChanged && (op.kind === 'set' || op.kind === 'drop')
+      if (milestone && (isReopening || isAgentsChange(o, milestone, op.kind))) continue
       if (milestone) moveMilestone(o, milestone, op, now)
       if (milestone && op.kind === 'set') setOpen.add(milestone.id)
       if (op.kind !== 'done') markNamed(milestone, n)
+      if (!s && op.kind === 'done') o = withPastStepDone(o, op, now)
       if (!s) continue
       if (op.kind === 'set') set(s, op.status, op.text)
       else if (op.kind === 'done') {
@@ -362,20 +344,16 @@ export function applyOps(
       }
     }
   }
-  o = withStaleDescriptionCleared(withSuggestionLines(o, ops), last, now)
+  o = withUnstartedQueued(withStaleDescriptionCleared(withSuggestionLines(o, ops), last, now), last, now)
   const kept = withKeptOpenMilestones(o, last, setOpen, now)
+  const [asksHeld, prsHeld] = late.isMetPlanChanged ? [NOTHING_HELD, NOTHING_HELD] : [askIds, heldPrs]
   const settled = withoutOutdatedSteps(
-    settleGoal(kept, now, readSetAt, named, askIds, last ?? o, heldPrs, hasChoice),
+    settleGoal(kept, now, readSetAt, named, asksHeld, last ?? o, prsHeld, hasChoice),
     last,
     now,
   )
 
   return nextRef === null ? settled : withNextMilestone(settled, nextRef, now)
-}
-
-/** Whether the person removed the goal after the call read the Status: the removal is not the one the call read. */
-function isRemovedSinceRead(o: SessionStatus, readRemovedAt: number | null): boolean {
-  return o.goalRemoved !== null && o.goalRemoved.removedAt !== readRemovedAt
 }
 
 /**
@@ -428,7 +406,11 @@ export function applyStatus(
       : last
   const o = changes ? applyOps(last, changes, now, askIds, readSetAt, readRemovedAt, prs, readMilestones) : pruned
   if (o === null) return null
-  const settled = changes ? o : settleGoal(o, now, readSetAt, new Map(), askIds, o, holdingPrRefs(prs), false)
+  const late = lateAnswer(last, { setAt: readSetAt, removedAt: readRemovedAt, milestones: readMilestones })
+  const [asksHeld, prsHeld] = late.isMetPlanChanged ? [NOTHING_HELD, NOTHING_HELD] : [askIds, holdingPrRefs(prs)]
+  const settled = changes
+    ? o
+    : settleGoal(withUnstartedQueued(o, read, now), now, readSetAt, new Map(), asksHeld, o, prsHeld, false)
   const isReadBeforeRemoval = isRemovedSinceRead(settled, readRemovedAt)
   const isUndoKept = settled.goalRemoved === null || isReadBeforeRemoval
   const kept = withRemovalChecked(isUndoKept ? settled : { ...settled, goalRemoved: null }, isReadBeforeRemoval)

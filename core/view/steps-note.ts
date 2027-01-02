@@ -2,6 +2,7 @@ import type { Absence, AwayAnswer, AwaySentence, SessionStatus } from '../../typ
 import {
   AWAY_CALL_LIMIT_MS,
   cameBackAt,
+  coveredTo,
   hasAwayCallFailed,
   hasUncoveredChange,
   isAwayCallRunning,
@@ -68,7 +69,7 @@ function toldOf(o: SessionStatus, absence: Absence, now: number): Told | null {
   const newOf = (answer: AwayAnswer | null | undefined) =>
     currentSentences(answer, o).filter(x => since === absence.at || x.cites.some(isNewWork))
   const titled = (title: string): Told => ({ title, sentences: [], later: null, isArrived: false })
-  const hasMore = (answer: AwayAnswer | null | undefined) => hasUncoveredChange(o, absence, answer?.coversTo, now)
+  const hasMore = (answer: AwayAnswer | null | undefined) => hasUncoveredChange(o, absence, coveredTo(answer), now)
   const laterOf = (answer: AwayAnswer | null | undefined) => (hasMore(answer) || answer?.isPartial ? LATER_TEXT : null)
   /** What the person has read already, while no sentence covers what changed since. */
   const readOf = (answer: AwayAnswer | null | undefined): Told | null => {
