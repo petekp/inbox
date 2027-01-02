@@ -531,6 +531,7 @@ shape ReplyInput
   session: string
   openDraft: string
   isDeliveryStuck: bool
+  doubted: string[]
   settled: SettledRow[]
 
 shape ReplyPlan
@@ -542,6 +543,8 @@ shape Recovery
   revision: number
   queued: QueuedReply[]
   typedGoals: QueuedReply[]
+  // Ids of sends that failed or are unconfirmed.
+  doubted: string[]
   ready: bool
   hasOthers: bool
   id: string

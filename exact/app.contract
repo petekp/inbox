@@ -1,6 +1,7 @@
 use LocalOpenTarget from "./app-local-actions.contract"
 use endedWhy from "./app-refused-press.contract"
 use PreviewPane from "./app-preview.contract"
+use sendWords from "./app-reply-words.contract"
 use listedRowOn from "./app-project-list.contract"
 use InboxBody from "./inbox-body.contract"
 use ClearArea, ScrollFade from "./scroll-fade.contract"
@@ -90,7 +91,7 @@ component App
   derive canSendReply = draft.trim() != "" and not disconnected and replyAvailable and not replyWaiting and (not inbox.readOnly or openListed != "")
   // Words, a goal or answers to points, which the person typed or chose before the press that sent them.
   derive hasSentReply = submittedText != "" or (submittedKey != "" and submittedKey == pointsOutKey)
-  derive receiptError = isCheckFailing and (connView.helperFailed or mutationError != "") ? "" : endedWhy((isCheckFailing ? "Can’t check delivery. Your reply is kept." : (receipt.state == "unconfirmed" or terminalReceipt(receipt.state)) ? receipt.error : ""), hasSentReply)
+  derive receiptError = isCheckFailing and (connView.helperFailed or mutationError != "") ? "" : endedWhy((isCheckFailing ? "Can’t check delivery. Your reply is kept." : receipt.id == receiptId and (receipt.state == "unconfirmed" or terminalReceipt(receipt.state)) ? receipt.error : ""), hasSentReply)
   derive hasConfirmedReceipt = receiptId != "" and receipt.id == receiptId and receipt.state == "confirmed"
   derive draftError = failed(stored) or isSaveFailing ? "Couldn’t save this reply on the device. Keep Inbox open." : ""
   derive sendError = match sent { case some(r) => endedWhy(r.error, hasSentReply), case none => "" }
@@ -157,6 +158,7 @@ component App
     reconnectNow()
   action restoreDrafts
     drafts = savedReplies.drafts
+    agedSends = savedReplies.sent.map(q => sendWords(q.draft, q.text))
     draftsLoaded = true
   action refreshReceipt
     if receiptId != "" and not pending(receipt) and isVisible and isOnline
