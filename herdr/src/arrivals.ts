@@ -26,7 +26,7 @@ export class Arrivals {
   /** The arrival the last finished draw showed. One a key asked for goes once it rests. */
   private shown: Arrival | null = null
   private asked: { rowId: string; buttonId: string } | null = null
-  private pressed: { rowId: string; at: number } | null = null
+  private pressed: { rowId: string; at: number | null; turn: number } | null = null
   private turn = 0
 
   /** The place in the list of button `buttonId` of the open row `rowId`, whose own place is `span`. */
@@ -44,7 +44,7 @@ export class Arrivals {
   /** Notes how far down `window` the middle of the button the person pressed is, for the next row's to come up there. */
   notePress(rowId: string, buttonId: string, span: Span | undefined, { y }: Window): void {
     const button = this.spanOf(rowId, buttonId, span)
-    this.pressed = button && { rowId, at: (button.top + button.bottom) / 2 - y }
+    this.pressed = { rowId, at: button && (button.top + button.bottom) / 2 - y, turn: this.turn }
   }
 
   /** Has the next page bring a button of the open row into view. */
@@ -65,8 +65,11 @@ export class Arrivals {
     if (selected === null) return null
     const start = { place, id: selected, turn: this.turn, movedAt, isAtOnce }
     if (answeredId !== null && answeredId !== selected) {
-      const pressedAt = this.pressed?.rowId === answeredId ? this.pressed.at : null
-      return { ...start, cause: { is: 'opened', answeredId, pressedAt } }
+      const pressed = this.pressed?.rowId === answeredId ? this.pressed : null
+      const hasScrolledSince = pressed !== null && pressed.turn !== this.turn
+      if (hasScrolledSince) return null
+
+      return { ...start, cause: { is: 'opened', answeredId, pressedAt: pressed?.at ?? null } }
     }
     if (this.asked?.rowId === selected) return { ...start, cause: { is: 'button', buttonId: this.asked.buttonId } }
     const { shown } = this

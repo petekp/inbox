@@ -46,7 +46,7 @@ The `herdr/src/paint-*.ts` files turn the blocks the other Herdr files decide on
 | `herdr/src/paint-parts.ts` | Herdr adapter. The small parts every block draws with: a button, a row of buttons, a mark, a line of text and a press's result line. |
 | `herdr/src/button-widths.ts` | Herdr adapter. How many of a line's quiet buttons fit beside its last pill, from the widths the buttons last measured (`besidePillCount`), which `buttonsEl` in `herdr/src/paint-parts.ts` reads. |
 | `herdr/src/paint-guard.ts` | Herdr adapter. The guard boxes around an open row's buttons, answers and reply field, which keep a press on or just beside one from the row (`buttonGuardEl`, `edgeGuardEls`, `fieldGuardEl`). |
-| `herdr/src/paint-chrome.ts` | Herdr adapter. Draws session tabs, banners, notes and scroll fades. |
+| `herdr/src/paint-chrome.ts` | Herdr adapter. Draws session tabs, banners, notes and scroll fades, and reads which edges of a list have rows past them. |
 | `herdr/src/paint-bar.ts` | Herdr adapter. The bar at the top of every page, with the pages above, the page's name, which on another terminal's session is a button to that terminal, All's button for the terminal in front, and Help. |
 | `herdr/src/paint-tab-count.ts` | Herdr adapter. The count of a tab, in a box whose width springs. |
 | `herdr/src/paint-session-link.ts` | Herdr adapter. A session's row or label, as a press that opens its page, lit while it is the one the person came back from. |

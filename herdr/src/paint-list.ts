@@ -1,4 +1,4 @@
-import { listEdges, type ListEdges } from '../../core/view/scroll-fades'
+import type { ListEdges } from '../../core/view/scroll-fades'
 import type { ShownTab } from '../../core/view/tabs'
 import { div } from 'gpui-kit'
 import type { Context, Element, Entity } from 'gpui-kit'
@@ -11,7 +11,7 @@ import { LIST_PLACES, SessionPlaces, type ListPlace, type PageList } from './lis
 import type { DrawMemory } from './draw-memory'
 import { lastUnder } from './near-view'
 import type { PaneContext } from './paint-context'
-import { scrollFadeEl } from './paint-chrome'
+import { UNREAD_EDGES, edgesOf, scrollFadeEl } from './paint-chrome'
 import { newRowsEls } from './paint-new-rows'
 import type { PageRow } from './paint-page'
 import { EDGE, END_SPACE } from './paint-theme'
@@ -29,12 +29,6 @@ const BAR_LANE = 16
 
 /** How far a list was scrolled when last read, and the height of its window, which is 0 before its first layout. */
 type ListRead = { y: number; height: number }
-
-/** A list's edges before its first read. A fade drawn at an end lies over the list's empty space there, so it cannot be seen. */
-const UNREAD_EDGES: ListEdges = { isAbove: true, isBelow: true }
-
-const edgesOf = (scroll: ScrollHandle): ListEdges =>
-  listEdges(scroll.offset().y, scroll.viewport_size().height, scroll.content_size().height)
 
 const EDGES = 'list edges'
 const EDGE_READ_LEASE_MS = 1_000
@@ -69,7 +63,7 @@ type DrawnList = {
  * The row `j` or `k` moved to, by its mark's place in the list, or the block the person asked for. The list asks for it in
  * each draw until one shows it at rest, and for `framesLeft` frames after a draw while the rows around it move.
  */
-type Followed = { place: ListPlace; id: string; child: number; framesLeft: number }
+type Followed = { place: ListPlace; id: string; child: number; framesLeft: number; drawnHeight: number }
 
 /** The most frames the list asks for a row after one draw. A longer move brings another draw, which starts them again. */
 const FOLLOW_FRAMES = Math.ceil(1_000 / NEXT_FRAME_MS)
@@ -221,15 +215,20 @@ export class ListScroll {
     if (id === null || child === null) return
     const hasArrived = isArriving && arrival.hasArrived
     const framesLeft = isMoving && !hasArrived ? FOLLOW_FRAMES : 0
-    if (isMoving || !isMeasured) this.followed = { place, id, child, framesLeft }
+    if (isMoving || !isMeasured) this.followed = { place, id, child, framesLeft, drawnHeight: this.windowNow().height }
     else this.wanted = null
     const isThere = hasArrived && isNear(arrival.y, this.scrolledY(place))
     if (!isThere) this.handles.get(place)?.scroll_to_item(child)
   }
 
-  /** Asks again for the row the list follows as boxes spring. A timer can miss frames. */
+  /**
+   * Asks again for the row the list follows as boxes spring. A timer can miss frames. The mark it goes to is as tall as
+   * the window was in the last draw, so a resize waits for the next one.
+   */
   holdFollowed(): void {
-    if (this.followed?.place === this.shown) this.handles.get(this.followed.place)?.scroll_to_item(this.followed.child)
+    const { followed } = this
+    const isMarkRight = followed?.place === this.shown && this.windowNow().height === followed.drawnHeight
+    if (isMarkRight) this.handles.get(followed.place)?.scroll_to_item(followed.child)
   }
 
   /** Asks again for the row the list follows, and gives whether it still does in the next frame. */

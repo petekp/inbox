@@ -354,17 +354,26 @@ test.each([-40, 15])(
   60_000,
 )
 
-test('the open question never jumps while the pane changes height, also where the list reaches its top', async () => {
-  const { list } = await answeredFive(600)
-  const tops: number[] = []
-  for (const step of [-5, 5])
-    for (let i = 0; i < 78; i += 1) {
-      list.height += step
-      tops.push(...(await list.frames(1)).map(frame => frame.top))
-    }
-  const jumps = tops.slice(1).map((top, i) => Math.abs(top - (tops[i] ?? NaN)))
-  expect(Math.max(...jumps)).toBeLessThan(10)
-}, 60_000)
+test.each([
+  ['also where the list reaches its top', 600, SETTLED_FRAMES, 78],
+  ['also right after an answer', 400, 0, 30],
+])(
+  'the open question never jumps while the pane changes height, %s',
+  async (_, height, wait, steps) => {
+    const { list } = await answeredFive(height)
+    list.press('a')
+    await list.frames(30 + wait)
+    const tops: number[] = []
+    for (const step of [-5, 5])
+      for (let i = 0; i < steps; i += 1) {
+        list.height += step
+        tops.push(...(await list.frames(1)).map(frame => frame.top))
+      }
+    const jumps = tops.slice(1).map((top, i) => Math.abs(top - (tops[i] ?? NaN)))
+    expect(Math.max(...jumps)).toBeLessThan(10)
+  },
+  60_000,
+)
 
 test('a cursor on a line opens no question, so the hidden ones stay behind theirs', async () => {
   const { panel, press, goTo } = await onElevenQuestions(700)

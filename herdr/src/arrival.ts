@@ -1,4 +1,5 @@
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
+import { isMergePress, isPrPress } from '../../core/view/pr-press'
 import { NEXT_FRAME_MS } from './block-glide'
 import type { Block, Button, RowBlock } from './blocks'
 import type { ButtonPlaces } from './button-places'
@@ -70,6 +71,10 @@ function placesAtRest(items: readonly ListItem[], isGoing: (id: string) => boole
 const mainButton = ({ buttons }: RowBlock): Button | undefined =>
   buttons.find(b => b.unmarkedLabel !== undefined) ?? buttons.find(b => b.isOption) ?? buttons[0]
 
+/** Whether a press of `button` goes out with no Cancel, as a PR's Resolve conflicts does, so it must not come up under the pointer. */
+const hasNoCancel = (button: Button | undefined): boolean =>
+  button?.does.is === 'press' && isPrPress(button.does.press) && !isMergePress(button.does.press)
+
 /** Where button `id` of the row `rowId` that ends at `bottom` is in the list, or null while it has not measured. */
 export function buttonSpan(rowId: string, bottom: number, id: string, places: ButtonPlaces): Span | null {
   const fromEnd = places.of(rowId, id)
@@ -138,7 +143,8 @@ function restingY(
 ): number | null {
   const row = placed[at]
   if (row?.block.kind !== 'row') return null
-  const buttonId = cause.is === 'button' ? cause.buttonId : mainButton(row.block)?.id
+  const main = mainButton(row.block)
+  const buttonId = cause.is === 'button' ? cause.buttonId : main?.id
   const placedButton = buttonId === undefined ? null : buttonSpan(row.block.id, row.bottom, buttonId, places)
   const button = placedButton ?? (row.isSettled ? row : null)
   if (button === null) return null
@@ -157,7 +163,7 @@ function restingY(
   if (answered) range.show(answered)
   const middle = (button.top + button.bottom) / 2
 
-  return range.at(cause.pressedAt === null ? window.y : middle - cause.pressedAt)
+  return range.at(cause.pressedAt === null || hasNoCancel(main) ? window.y : middle - cause.pressedAt)
 }
 
 export type ArrivalStart = Pick<Arrival, 'place' | 'id' | 'cause' | 'turn' | 'movedAt' | 'isAtOnce'>
@@ -232,7 +238,9 @@ export function aimArrival(before: Arrival, view: ArrivalView): Arrival | null {
   const at = rows.placed.findIndex(({ block }) => block.id === before.id)
   const row = rows.placed[at]
   if (row === undefined) return null
-  const hasArrived = before.hasArrived || (before.to !== null && view.now >= before.aimedAt + HEIGHT_SETTLE_MS)
+  const isResized = before.to !== null && view.window.height !== before.height
+  const hasArrived =
+    before.hasArrived || isResized || (before.to !== null && view.now >= before.aimedAt + HEIGHT_SETTLE_MS)
   const resting = restingY(before.cause, rows, at, view.window, view.places, hasArrived ? before.restsAt : null)
   const changesAnchor = hasArrived && before.anchorId !== before.id
   const held = changesAnchor ? undefined : rows.placed.find(({ block }) => block.id === before.anchorId)
@@ -243,7 +251,6 @@ export function aimArrival(before: Arrival, view: ArrivalView): Arrival | null {
   const to = resting === null || waits ? last.to : anchor.top - resting
   const isMovedOn = to !== last.to
   const moved = to === null || last.to === null ? null : to - last.to
-  const isResized = hasArrived && view.window.height !== before.height
   const goesAtOnce = moved !== null && (isResized || Math.abs(moved) > view.window.height)
   const isFirstAim = last.to === null && to !== null
   const sought = resting ?? Math.max(0, anchor.top - (last.to ?? last.from))
