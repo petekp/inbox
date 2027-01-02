@@ -1,6 +1,8 @@
 import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
-import { FOLD_QUIET_MS, PRESS_GUARD_MS, QUEUED_AFTER_MS, SETTLED_MS } from '../core/view/timing'
+import { PRESS_POLL_MS } from '../core/remote/herdr-app'
+import { pressFileText } from '../core/remote/herdr-press-write'
+import { FOLD_QUIET_MS, NO_HOLDS, PRESS_GUARD_MS, QUEUED_AFTER_MS, SETTLED_MS } from '../core/view/timing'
 import { w, arrive, world } from './hooks-world'
 import { click, BAND, PANE, selectRow } from './hooks-helpers'
 import type { LinksProps } from '../hooks/pane/links-client'
@@ -117,6 +119,29 @@ test('in the terminal, a question Claude closes keeps the blank line above its t
   await close('i1')
   await clock.settle()
   expect(await textOf('settled-i1')).toContain(blankLineAbove)
+})
+
+test('in the terminal, a folded question dismissed in the Herdr app offers Undo and gains no blank line above its title', async ($, on) => {
+  const now = 1_000_000
+  const clock = mock.clock(on, { now })
+  world($, on, [], { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: '/app', HOME: '/home/person' })
+  w.paneState = { isShown: true, isFocused: true }
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__inbox__record', kind: 'question', ask: 'Ship it?', options: ['yes', 'no'] })
+  await $.tool.call({ tool: 'mcp__inbox__record', kind: 'question', ask: 'Call it greet?', options: ['yes', 'no'] })
+  await clock.settle()
+  const pane = await $.ui.mount(PANE)
+  const textOf = async (key: string) => (await pane.find({ key }))?.text
+
+  expect(await textOf('row-i2')).toContain('Call it greet?')
+  expect(await textOf('row-i2')).not.toContain('│\n')
+  const pressedAt = now + PRESS_POLL_MS
+  const press = pressFileText(`${pressedAt}-a-1`, pressedAt, { action: 'dismiss', id: 'i2' }, NO_HOLDS)
+  w.written[`/app/inbox/presses/session-1/${pressedAt}-a-1.json`] = press
+  await clock.advance(PRESS_POLL_MS)
+  await clock.settle()
+  expect(await textOf('settled-i2')).toContain('Undo')
+  expect(await textOf('settled-i2')).not.toContain('│\n')
 })
 
 test('Dismiss settles a question in place with Undo, which brings it back open and selected, a second close reaches Claude too, the row leaves the list when Undo ends but waits while the person presses on the list, and a message typed while Undo lasts folds the row when Undo ends', async ($, on) => {

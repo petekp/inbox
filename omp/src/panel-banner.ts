@@ -25,13 +25,14 @@ const LEAD_TONES: Record<BannerTone, Tone> = { error: 'error', warning: 'needsYo
 export function bannerLines(b: BannerView, width: number, s: Style, under: string[] = []): string[] {
   const text = b.body ? `${b.lead} ${b.body}` : b.lead
   const lead = (w: string) => s.tone(LEAD_TONES[b.tone], s.bold(w))
-  let leadWords = b.lead.split(/\s+/).length
-  const lines = wrapText(text, width - 4).map(line =>
-    line
-      .split(' ')
-      .map(w => (leadWords-- > 0 ? lead(w) : w))
-      .join(' '),
-  )
+  let leadLeft = b.lead.replace(/[^\S\xa0]+/g, '').length
+  const inLead = (w: string) => {
+    const isLead = leadLeft > 0
+    leadLeft -= w.length
+
+    return isLead ? lead(w) : w
+  }
+  const lines = wrapText(text, width - 4).map(line => line.split(' ').map(inLead).join(' '))
 
   return boxed([...lines, ...under], b.tone, width, s)
 }

@@ -45,7 +45,7 @@ export function pointLinesOf(
  * The least space above and between a question's points, which wrap, so each one reads as one item nested under the
  * question.
  */
-export const POINT_GAP_PT = CHILD_GAP_PT
+const POINT_GAP_PT = CHILD_GAP_PT
 
 /** What a row's `pointLines` draw as: a block to each of a question's points, and a merge order in one block. */
 export const pointBlocks = ({ type, pointLines }: Pick<RowView, 'type' | 'pointLines'>): string[] =>

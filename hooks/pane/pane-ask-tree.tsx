@@ -108,7 +108,7 @@ export function paneAskTree(
   /** A question's points in `width`, or the pull requests of a merge order, an entry to each. */
   const pointEntries = (view: RowView, width: number): AskEntry[] => {
     const blocks = pointBlocks(view)
-    const gapRows = pointGapRows(blocks.map(block => Math.ceil(cellWidth(block) / width)))
+    const gapRows = pointGapRows(blocks.map(block => Math.ceil(cellWidth(block) / Math.max(1, width))))
 
     return blocks.map((rest, n) => ({
       key: n === 0 ? 'points' : `points-${n}`,
