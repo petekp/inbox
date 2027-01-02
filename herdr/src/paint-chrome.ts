@@ -205,13 +205,13 @@ const FILL = PathBuilder.fill()
 export const edgeFade = (paper: Theme['background'], isTop: boolean) =>
   window.paint_path(FILL, Background.linear_gradient(isTop ? 180 : 0, tint(paper, 1), tint(paper, 0)))
 
-/** The names of the fades at the list's edges. */
 /** A list's edges before its first read. A fade drawn at an end lies over the list's empty space there, so it cannot be seen. */
 export const UNREAD_EDGES: ListEdges = { isAbove: true, isBelow: true }
 
 export const edgesOf = (scroll: ScrollHandle): ListEdges =>
   listEdges(scroll.offset().y, scroll.viewport_size().height, scroll.content_size().height)
 
+/** The names of the fades at the list's edges. */
 export const SCROLL_FADES = { top: 'scroll fade top', bottom: 'scroll fade bottom' }
 
 /**
