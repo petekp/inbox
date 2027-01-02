@@ -8,11 +8,12 @@ import { retryOf } from './pressed'
 import { noteText } from './press-reducer'
 import { pendingDeliveryAt, COMPARE_LIMIT_MS, queuedSentAt } from './timing'
 import { messageEndsAt, type PressTurns } from './message-ends'
-import { isHandedOffDone, isTerminalLike, DOT, deliveryLabel, responseLabel } from './rows'
+import { isHandedOffDone, DOT, deliveryLabel, responseLabel } from './rows'
 import type { Look, RowView, RowState, SendStep } from './rows'
 import { responseWords } from './response'
 import type { SessionView } from './session-view'
 import type { ViewInput } from './view'
+import { localText } from './local-result-words'
 import { DONE_LABELS, workingLabel } from './press-words'
 
 export type Feedback =
@@ -342,41 +343,6 @@ export const holdsStatusWhileOut = (kind: PressKind | null): boolean => kind ===
  */
 export function isAfterTitle(f: Feedback): boolean {
   return hasAge(f) || (f.is === 'local' && f.result.state !== 'failed')
-}
-
-/** Where a copied command runs: on `there`, the session's machine when a look on another computer copied it, else here. */
-const runIt = (look: Look, there: string | null) =>
-  there !== null
-    ? `Run it on ${there}.`
-    : isTerminalLike(look)
-      ? 'Run it in a terminal, or type ! and paste.'
-      : 'Run it in Terminal.'
-const VERBS = {
-  open: { pending: 'Opening', done: 'Opened', failed: 'open' },
-  copy: { pending: 'Copying', done: 'Copied', failed: 'copy' },
-  'refresh-prs': { pending: 'Refreshing', done: 'Refreshed', failed: 'refresh' },
-  rerun: { pending: 'Starting a re-run of', done: 'Started a re-run of', failed: 'start a re-run of' },
-  scroll: { pending: 'Showing', done: 'Shown', failed: 'show' },
-}
-const doneText = (p: LocalResult['parts'][number]) =>
-  p.kind === 'scroll' ? 'Shown in the conversation' : `${VERBS[p.kind].done} ${p.name}`
-
-/** Each part of a finished result in words, as "Could not refresh PR #12: gh could not read it". */
-export const partsText = (parts: LocalResult['parts']): string =>
-  parts.map(p => (p.error === null ? doneText(p) : `Could not ${VERBS[p.kind].failed} ${p.name}: ${p.error}`)).join(DOT)
-
-function localText(r: LocalResult, look: Look, there: string | null): string {
-  const isPrs =
-    r.parts.length > 1 &&
-    r.parts.every(p => p.kind === 'open' && p.error === null && /^(?:PR #|merge request !)\d+$/.test(p.name))
-  const isMrs = r.parts.every(p => p.name.startsWith('merge request'))
-  const parts = isPrs ? [{ ...r.parts[0]!, name: `${r.parts.length} ${isMrs ? 'merge requests' : 'PRs'}` }] : r.parts
-  if (r.state === 'pending') return `${parts.map(p => `${VERBS[p.kind].pending} ${p.name}`).join(DOT)}…`
-  const text = partsText(parts)
-  if (r.state === 'failed') return text
-  const isCommand = parts.some(p => p.kind === 'copy' && p.isCommand)
-
-  return `${text}${isCommand ? `. ${runIt(look, there)}` : ''}`
 }
 
 /**

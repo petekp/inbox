@@ -94,6 +94,22 @@ export function besidePath(path: string): string | null {
 }
 
 /**
+ * The files beside a page among the names in `written`, as paths from the page's folder. `from` is the path of the file
+ * they are written in.
+ */
+export function besideNames(written: readonly string[], from = ''): Set<string> {
+  const folder = from.split('/').slice(0, -1).join('/') || '.'
+
+  return new Set(
+    written.flatMap(name => {
+      const isElsewhere = /^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(name)
+      const path = isElsewhere ? null : besidePath(cleanPath(`${folder}/${decoded(name)}`))
+      return path === null ? [] : [path]
+    }),
+  )
+}
+
+/**
  * The files beside a page that `text` names, as paths from the page's folder, and whether it names more than are read.
  * `from` is the naming file's own path.
  */
@@ -106,13 +122,6 @@ export function namedFiles(text: string, from = ''): { names: Set<string>; hasMo
     const end = match.index + match[0].length
     written.push(nameEndingAt(plain, end, QUOTED_START), nameEndingAt(plain, end, BARE_START))
   }
-  const folder = from.split('/').slice(0, -1).join('/') || '.'
-  const names = new Set(
-    written.flatMap(name => {
-      const isElsewhere = /^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(name)
-      const path = isElsewhere ? null : besidePath(cleanPath(`${folder}/${decoded(name)}`))
-      return path === null ? [] : [path]
-    }),
-  )
-  return { names, hasMore: found > MOST_NAMES }
+
+  return { names: besideNames(written, from), hasMore: found > MOST_NAMES }
 }

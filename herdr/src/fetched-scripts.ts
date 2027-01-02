@@ -2,7 +2,7 @@
 // command line to the disk, so none pass through the look, whose draws they would hold up.
 
 import { COMPARISON_MARKER, MOST_COMPARISON_BYTES } from '../../core/domain/comparison'
-import { BESIDE_ENDINGS, MOST_NAMES } from '../../core/domain/page-files'
+import { BESIDE_ENDINGS } from '../../core/domain/page-files'
 
 /** Prints the number on disk of the file or folder $1. */
 const NUMBER_OF = `number_of() { ls -di "$1" | awk 'NR == 1 { print $1 }'; }`
@@ -25,14 +25,33 @@ for copy in $(ls -t); do
   [ "$total" -le "$2" ] || [ "$total" -eq "$size" ] || rm -rf "./$copy"
 done`
 
+const LOCK_SECONDS = 20
 /**
- * Makes a folder in the folder $1 for the copy of what $2 names, and one in it for this fetch. Prints both paths, then the
- * saved states of the copy's files, then the files nothing has changed here since.
+ * Runs the command after the folder $1 while no other command run this way holds that folder, and waits up to
+ * `LOCK_SECONDS` for it. The lock ends with the command, however it ends.
  */
+const ALONE = `use Fcntl ":flock"; $^F = 255;
+open(my $held, "<", shift) or exit 1;
+alarm ${LOCK_SECONDS}; flock($held, LOCK_EX) or exit 1; alarm 0;
+exec @ARGV;`
+
+/** The exit code when another press placed other files in the copy since this press asked for them. */
+export const OVERTAKEN_CODE = 9
+
+/** Makes a folder in the folder $1 whose date says when a press began to ask for a file, and prints its path. */
+const ASKED = 'mktemp -d "$1/.asked.XXXXXX"'
+
+/** Makes a folder in the folder $1 for the copy of what $2 names, then runs the script $4 on it under the lock $3. */
 const START = `umask 077; name=$(printf %s "$2" | shasum -a 256 | cut -c 1-32); [ -n "$name" ] || exit 1
-copy=$1/$name; mkdir -p "$copy/files" && echo "$copy" && mktemp -d "$copy/new.XXXXXX" || exit 1
-[ -f "$copy/states.json" ] || exit 0
-cat "$copy/states.json" && echo && cd "$copy/files" && find . -type f ! -newer ../states.json`
+copy=$1/$name; mkdir -p "$copy/files" && exec /usr/bin/perl -e "$3" "$copy" sh -c "$4" sh "$copy"`
+
+/**
+ * Makes a folder in the copy's folder $1 for this fetch. Prints both paths, then the saved states of the copy's files,
+ * then the files nothing has changed here since.
+ */
+const HELD = `umask 077; echo "$1" && mktemp -d "$1/new.XXXXXX" || exit 1
+[ -f "$1/states.json" ] || exit 0
+cat "$1/states.json" && echo && cd "$1/files" && find . -type f ! -newer ../states.json`
 
 /** Adds what the Python $4 prints on the machine $1 to the file $3, within $2 seconds, and prints that file's size. */
 const FETCH = `umask 077; machine=$1; seconds=$2; all=$3; shift 3
@@ -53,10 +72,14 @@ rm -f "$all"`
 /**
  * Moves the files named after $4 that the fetch's folder $1 holds into the copy's folder $2, for reading only, each in place
  * of a file or folder in its way. Drops the copy's files that are not named, and saves the states $3. With $4 set, macOS
- * treats each as a download, so it asks before anything in it runs.
+ * treats each as a download, so it asks before anything in it runs. Places nothing when another press saved other states
+ * after the folder $5 was made.
  */
 const PLACE = `${NUMBER_OF}
-umask 077; from=$1; copy=$2; states=$3; download=$4; keep=; shift 4
+umask 077; from=$1; copy=$2; states=$3; download=$4; asked=$5; keep=; shift 5
+if [ -n "$(find "$copy/states.json" -newer "$asked" 2>/dev/null)" ]; then
+  [ "$(cat "$copy/states.json")" = "$states" ] || exit ${OVERTAKEN_CODE}
+fi
 for name in "$@"; do
   file=$from/files/$name; to=$copy/files/$name
   if [ -e "$file" ]; then
@@ -72,16 +95,25 @@ done
 find "$copy/files" -type f $keep -delete || exit 1
 printf %s "$states" > "$from/states.json" && mv -f "$from/states.json" "$copy/states.json"`
 
-/** Prints each text in the page or style file $1 that ends as a file's name does, back to a quote or bracket. */
-const NAMES = `my ($path, $endings, $most) = @ARGV;
+const LONGEST_NAME_BYTES = 900
+/**
+ * Prints each text in the page or style file $1 that may name a file beside it, one a line: back to a quote or bracket, and
+ * back to a space or sign. Each text counts once. Leaves out the first $3 and stops after $4 more.
+ */
+const NAMES = `my ($path, $endings, $skipped, $most) = @ARGV;
 open(my $file, "<:raw", $path) or exit 1;
-local $/; my $text = <$file>; my $found = 0;
+local $/; my $text = <$file>; $text =~ s/&amp;/&/g;
+my %seen; my $found = 0;
 while ($text =~ /\\.(?:$endings)(?=[\\s"\\x27\\x60()<>,;?#\\\\]|\\z)/gi) {
-  last if ++$found > $most;
-  my $end = $+[0]; my $start = $end > 900 ? $end - 900 : 0;
-  my $name = substr($text, $start, $end - $start);
-  $name =~ s/.*["\\x27\\x60()<>\\n]//s;
-  print $name, "\\n";
+  my $end = $+[0]; my $start = $end > ${LONGEST_NAME_BYTES} ? $end - ${LONGEST_NAME_BYTES} : 0;
+  my $quoted = substr($text, $start, $end - $start);
+  $quoted =~ s/.*["\\x27\\x60()<>\\n]//s; $quoted =~ s/^\\s+//;
+  my ($bare) = $quoted =~ /([^\\s=,;\\\\]*)\\z/;
+  for my $name ($quoted, $bare) {
+    next if $name =~ /^(?:[a-z][a-z0-9+.-]*:|\\/)/i || $seen{$name}++ || $found++ < $skipped;
+    print $name, "\\n";
+    exit 0 if $found >= $skipped + $most;
+  }
 }`
 
 /** Prints where the comparison data of the page $1 starts, in bytes, and the data. Prints nothing for any other page. */
@@ -95,12 +127,13 @@ print $at, "\\n", substr($text, $at);`
 
 /**
  * Writes the first $2 bytes of the page $1 and then the data in $3 to the page $4, for reading only. Drops what is beside
- * it, other than the folders after $4.
+ * it, other than the folders after $6. Writes nothing when the states in the file $5 are no longer $6.
  */
 const REDRAW = `${NUMBER_OF}
 umask 077; page=$4; beside=$(dirname "$4"); keep=
+[ "$(cat "$5")" = "$6" ] || exit ${OVERTAKEN_CODE}
 mkdir -p "$beside" && { head -c "$2" "$1" && cat "$3"; } > "$3.html" && chmod 400 "$3.html" && mv -f "$3.html" "$page" || exit 1
-shift 4
+shift 6
 for name in "$page" "$@"; do
   number=$(number_of "$name"); [ -n "$number" ] || exit 1
   keep="$keep ! -inum $number"
@@ -108,18 +141,35 @@ done
 find "$beside" -mindepth 1 -maxdepth 1 $keep -exec rm -rf {} +`
 
 export const tidyArgv = (store: string) => script(TIDY, [store, MOST_KB])
-export const startArgv = (store: string, from: string) => script(START, [store, from])
+export const askedArgv = (store: string) => script(ASKED, [store])
+export const startArgv = (store: string, from: string) => script(START, [store, from, ALONE, HELD])
 export const fetchArgv = (machine: string, seconds: number, all: string, python: string, args: string[]) =>
   script(FETCH, [machine, seconds, all, python, ...args])
 export const splitArgv = (all: string, into: string, files: readonly { name: string; start: number; size: number }[]) =>
   script(SPLIT, [all, into, ...files.flatMap(f => [f.name, f.start + 1, f.size])])
-export const placeArgv = (from: string, copy: string, states: string, isDownload: boolean, names: readonly string[]) =>
-  script(PLACE, [from, copy, states, isDownload ? 'yes' : '', ...names])
-export const namesArgv = (path: string) => perl(NAMES, [path, BESIDE_ENDINGS.join('|'), MOST_NAMES])
+/** Places the files `names` that were fetched into the folder `fresh`, for the press that `asked` dates. */
+export const placeArgv = (
+  copy: { folder: string; fresh: string; asked: string },
+  states: string,
+  isDownload: boolean,
+  names: readonly string[],
+) => alone(copy.folder, script(PLACE, [copy.fresh, copy.folder, states, isDownload ? 'yes' : '', copy.asked, ...names]))
+export const namesArgv = (path: string, skipped: number, most: number) =>
+  perl(NAMES, [path, BESIDE_ENDINGS.join('|'), skipped, most])
 export const comparisonArgv = (path: string) => perl(COMPARISON, [path, COMPARISON_MARKER, 2 * MOST_COMPARISON_BYTES])
-export const redrawArgv = (page: string, head: number, data: string, to: string, shown: readonly string[]) =>
-  script(REDRAW, [page, head, data, to, ...shown])
+/** Redraws the page `page` of the copy in `folder`, whose files are in `states`. */
+export const redrawArgv = (
+  { folder, states, page }: { folder: string; states: string; page: string },
+  head: number,
+  data: string,
+  to: string,
+  shown: readonly string[],
+) => alone(folder, script(REDRAW, [page, head, data, to, `${folder}/states.json`, states, ...shown]))
 export const dropArgv = (folder: string) => ['rm', '-rf', folder]
+
+function alone(folder: string, argv: readonly string[]): string[] {
+  return perl(ALONE, [folder, ...argv])
+}
 
 function perl(text: string, args: (string | number)[]): string[] {
   return ['/usr/bin/perl', '-e', text, ...args.map(String)]

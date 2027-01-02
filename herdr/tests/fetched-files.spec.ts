@@ -15,6 +15,7 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
+import { READ_PARTS } from '../../core/domain/agent-file-read'
 import type { Run } from '../../core/domain/gh'
 import { previewPageText } from '../../core/domain/option-previews'
 import { demoSession } from '../../core/view/demo'
@@ -69,10 +70,10 @@ const putThere = async (name: string, content: string | Uint8Array) => {
 
 const fetchesMade = async () => (await readFile(join(folder, 'calls'), 'utf8')).split('\n').length - 1
 
-function fetching(path: string, { shows = [] as string[], runThere = run } = {}) {
+function fetching(path: string, { shows = [] as string[], runThere = run, runHere = run } = {}) {
   const files = new FetchedFiles({
     appHome: () => appHome,
-    run,
+    run: runHere,
     runOn: () => runThere,
     write: (to, text) => writeFile(to, text, { flag: 'wx' }),
   })
@@ -178,6 +179,77 @@ test('a page built again takes a folder where a file was, and a file where a fol
   await putThere('site/a.js', 'file again')
   await copyOf(await page('a.js'))
   expect(await readFile(join(dirname(copy), 'a.js'), 'utf8')).toBe('file again')
+})
+
+test('a page that loads more files than one press brings opens with the first ones, and says that some are missing', async () => {
+  const names = Array.from({ length: 2600 }, (_, i) => `art/picture ${i}.png`)
+  await mkdir(join(there, 'site', 'art'), { recursive: true })
+  await Promise.all(names.map(name => writeFile(join(there, 'site', name), name)))
+  const page = names.map(name => `<img src="${name}">`).join('')
+  const path = await putThere('site/index.html', page)
+  let calls = 0
+  const runThere: Run = (argv, opts) => {
+    calls += 1
+    return run(argv, opts)
+  }
+  const fetched = await fetching(path, { runThere })
+  if ('why' in fetched) throw new Error(fetched.why)
+  expect(fetched.lacks).toBe('some')
+  expect(await readdir(join(dirname(fetched.path), 'art'))).toHaveLength(199)
+  expect(await readFile(join(dirname(fetched.path), 'art/picture 198.png'), 'utf8')).toBe('art/picture 198.png')
+  expect(calls).toBeLessThan(4)
+})
+
+test('a page says that files may be missing when it names more than a press reads, and nothing when it has them all', async () => {
+  const site = async (count: number) => {
+    const names = Array.from({ length: count }, (_, i) => `"gone-${i}.png"`)
+    const fetched = await fetching(await putThere('site/index.html', `"a.png" ${names.join(' ')}`))
+    if ('why' in fetched) throw new Error(fetched.why)
+    return fetched.lacks
+  }
+  await putThere('site/a.png', 'a')
+  expect(await site(600)).toBe(undefined)
+  expect(await site(6000)).toBe('maybe')
+})
+
+test('of two presses on a file the agent still writes, the one that read it first does not replace the newer copy', async () => {
+  const path = await putThere('site/index.html', '<img src="one.png">')
+  await putThere('site/one.png', 'one')
+  await putThere('site/two.png', 'two')
+  let hasRead = () => {}
+  let goOn = () => {}
+  const isRead = new Promise<void>(resolve => (hasRead = resolve))
+  const mayGoOn = new Promise<void>(resolve => (goOn = resolve))
+  const runHere: Run = async (argv, opts) => {
+    const answer = await run(argv, opts)
+    if (argv.includes(READ_PARTS)) {
+      hasRead()
+      await mayGoOn
+    }
+    return answer
+  }
+  const slow = copyOf(path, { runHere })
+  await isRead
+  await writeFile(path, '<img src="two.png"><p>Newer</p>')
+  const copy = await copyOf(path)
+  goOn()
+  expect(await slow).toBe(copy)
+  expect(await readFile(copy, 'utf8')).toBe('<img src="two.png"><p>Newer</p>')
+  expect((await readdir(dirname(copy))).sort()).toEqual(['index.html', 'two.png'])
+  await copyOf(path)
+  expect(await readFile(copy, 'utf8')).toBe('<img src="two.png"><p>Newer</p>')
+})
+
+test('presses made together on a file that keeps changing leave a copy the next press brings up to date', async () => {
+  const path = await putThere('plan.md', 'start')
+  for (let round = 0; round < 4; round += 1) {
+    const presses = [0, 1, 2].map(async n => {
+      await writeFile(path, `${round} ${n} ${'x'.repeat(50_000 * (3 - n))}`)
+      return fetching(path)
+    })
+    await Promise.all(presses)
+    expect(await readFile(await copyOf(path), 'utf8')).toBe(await readFile(path, 'utf8'))
+  }
 })
 
 test('files of one name from two folders have a copy each', async () => {

@@ -14,7 +14,7 @@ import { memoryCommandStore } from './memory-command-store'
 
 const HOLDS = { replies: {}, discarded: {}, shownSince: null, listInput: null }
 
-test('a step press a Herdr look on another machine ran as a copy is saved as that copy, and the host opens nothing', async () => {
+test('a step press a Herdr look on another machine ran is saved as what it ran, and the host opens nothing', async () => {
   const { host: base, performed } = fakeHost(async () => null)
   const host = {
     ...base,
@@ -31,6 +31,7 @@ test('a step press a Herdr look on another machine ran as a copy is saved as tha
   const [row] = (await host.read()).ledger.items
   if (!row) throw new Error('The task was not recorded.')
   const copy = { kind: 'copy' as const, name: 'path to plan.md', isCommand: false }
+  const page = { kind: 'open' as const, name: 'plan.html', isCommand: false, lacks: 'some' as const }
 
   await startHerdrFile(
     host,
@@ -40,7 +41,7 @@ test('a step press a Herdr look on another machine ran as a copy is saved as tha
       pressedAt: await host.now(),
       press: { action: 'step', id: row.id, step: 0, label: 'Open plan.md' },
       holds: HOLDS,
-      result: { error: null, parts: [copy] },
+      result: { error: null, parts: [copy, page] },
     },
     's1',
   )
@@ -48,7 +49,7 @@ test('a step press a Herdr look on another machine ran as a copy is saved as tha
   const s = await host.read()
   expect([s.lastHerdrPress, s.lastActions[row.id]?.result?.parts, performed]).toEqual([
     { id: 'p1', outcome: 'applied' },
-    [{ ...copy, error: null }],
+    [copy, page].map(part => ({ ...part, error: null })),
     [],
   ])
 })
