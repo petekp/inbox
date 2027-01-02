@@ -4,7 +4,7 @@ import { expect, test } from 'bun:test'
 import { SETTLED_MS } from '../../core/view/timing'
 import { NEVER_STARTED, START_BY_MS } from '../src/out'
 import { PressStart } from '../src/press-start'
-import { waitForLock } from './agents'
+import { showEveryOther, waitForLock } from './agents'
 import { steps } from './counted-mod'
 import { allOf } from './gpui-stand-in'
 import { hostCall } from './host-tasks'
@@ -224,6 +224,7 @@ for (const { label, key } of [
     const onAll = PAGES[1]?.idOf(ROW) ?? ''
     if (rowAt(panel) !== onAll) panel.click(nodeIn(panel.paint(), n => n.id === `row ${onAll}`, onAll))
     await drawFrames(panel)
+    showEveryOther(panel)
     panel.click(buttonIn(panel.paint(), onAll, label))
     await panel.settle()
     expect(pressesSent()).toHaveLength(1)
@@ -254,6 +255,7 @@ test('a press whose task starts after the person made another on its row on the 
   const onAll = PAGES[1]?.idOf(ROW) ?? ''
   if (rowAt(panel) !== onAll) panel.click(nodeIn(panel.paint(), n => n.id === `row ${onAll}`, onAll))
   await drawFrames(panel)
+  showEveryOther(panel)
   panel.click(buttonIn(panel.paint(), onAll, 'Dismiss'))
   await untilChecked(panel)
   start()

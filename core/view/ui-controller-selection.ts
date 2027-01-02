@@ -33,9 +33,12 @@ function handedOffIds(ui: UiState, view: SessionView): string[] {
   return allRows(view).flatMap(r => (r.state.is === 'handedOff' && !isWaitingOnHost(r) ? [r.id] : []))
 }
 
+const omitted = <V>(byId: Readonly<Record<string, V>>, id: string): Record<string, V> =>
+  Object.fromEntries(Object.entries(byId).filter(([key]) => key !== id))
+
 /** The view's collapses with the ones the person made that the view does not show yet. */
 function savedCollapsedOf(ui: UiState, view: SessionView): Set<string> {
-  const collapsed = new Set(view.collapsed)
+  const collapsed = new Set([...view.collapsed, ...Object.keys(ui.putOff ?? {})])
   for (const [id, c] of Object.entries(ui.collapses)) {
     if (c.isCollapsed) collapsed.add(id)
     else collapsed.delete(id)
@@ -308,6 +311,7 @@ export function collapseRow(ui: UiState, view: SessionView, id: string, isCollap
     return withCommands({ ...ui, handOffOpened: opened, typing: isCollapsed && ui.typing === id ? null : ui.typing })
   }
   let next: UiState = { ...ui, collapses: { ...ui.collapses, [id]: { isCollapsed, at: now } } }
+  if (!isCollapsed && ui.putOff !== undefined) next = { ...next, putOff: omitted(ui.putOff, id) }
   if (isCollapsed && next.repliedOn?.id === id) next = { ...next, repliedOn: null }
   if (isHandedOff && isRowTab(tab)) next = { ...next, handOffOpened: isCollapsed ? null : { tab, id } }
   if (isCollapsed && next.typing === id) next = { ...next, typing: null }

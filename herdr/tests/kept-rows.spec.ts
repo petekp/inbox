@@ -130,6 +130,7 @@ const INPUT_CHANGES: Changes<Compared> = {
   heldOwnRow: () => 'i1',
   typing: () => ROW,
   collapsedRows: rows => new Set([...rows, ROW]),
+  passing: () => ROW,
   optionsShown: rows => new Set([...rows, ROW]),
   expandedFolds: folds => new Set([...folds, 'closed']),
   shownOrder: order => [...order].reverse(),

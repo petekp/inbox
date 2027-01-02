@@ -12,6 +12,7 @@ import { columnOf } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 import { AGENT, NOW, lookPresses, uiOn } from './fixtures'
 import type { LookUi } from '../src/draw'
+import { reasonsId } from '../src/control-lines'
 import type { Followed } from '../src/follow'
 
 const { layoutAtRest } = await import('./frames')
@@ -79,7 +80,7 @@ for (const { name, session } of contractSessions(NOW, AGENT)) {
     ] as const
     for (const [tab, rows] of tabs)
       for (const row of rows) {
-        const { text } = drawn(session, uiOn(tab, { selected: row.id }))
+        const { text } = drawn(session, uiOn(tab, { selected: row.id, optionsShown: [row.id, reasonsId(row.id)] }))
         expect({ row: row.id, ...failures(rowTexts(row, { look: 'herdr', now: NOW }), text) }).toEqual({
           row: row.id,
           missing: [],

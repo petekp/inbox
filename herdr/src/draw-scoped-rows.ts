@@ -8,6 +8,7 @@ import { rowFrom } from '../../core/view/scoped-from'
 import { scopedFindingButtons, scopedPrButtons } from '../../core/view/scoped-plan'
 import type { ScopedFindingRow, ScopedPrRow } from '../../core/view/scoped-view'
 import type { BodyLine, PrBlock, RowBlock } from './blocks'
+import { controlLines } from './control-lines'
 import type { ScopedActionTarget, ScopedReplyTarget } from './draw-scoped'
 import { rowFeedbackOf, scopedFieldOf, type ScopedRowUi } from './draw-scoped-ask'
 import { joinedLine } from './row-status'
@@ -48,25 +49,33 @@ export function findingRowBlock(
   const isOpen = isSelected && !isCollapsed
   const isTyping = isOpen && typing === blockId
   const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0
-  const buttons =
-    isOpen && !isTyping
-      ? plannedButtons(scopedFindingButtons(row), {
-          rowKey: row.key,
-          blockId,
-          rowId: row.finding.id,
-          sessionKey: row.sessionKey,
-          sessionName: row.shortName,
-          entry,
-          preconditions,
-          actions,
-        })
-      : []
+  const planned = isOpen
+    ? plannedButtons(scopedFindingButtons(row), {
+        rowKey: row.key,
+        blockId,
+        rowId: row.finding.id,
+        sessionKey: row.sessionKey,
+        sessionName: row.shortName,
+        entry,
+        preconditions,
+        actions,
+      })
+    : []
+  const controls = controlLines(planned, {
+    id: blockId,
+    kind: 'finding',
+    isTyping,
+    isShown: id => ui.optionsShown.has(id),
+    reasons: [],
+    canPutOff: isOpen,
+  })
   const { mark, tone } = FINDING_GROUPS[row.finding.kind]
   const { detail } = row.finding
   const body: BodyLine[] = isOpen
     ? [
         ...fromLines(rowFrom(row)),
         ...(detail ? [{ part: 'detail' as const, text: detail, ...spansOf(detail), tone: null }] : []),
+        ...controls.body,
       ]
     : []
 
@@ -85,7 +94,7 @@ export function findingRowBlock(
     isSelected,
     ...(isCollapsed ? { isCollapsed: true as const } : {}),
     body,
-    buttons,
+    buttons: controls.buttons,
     field: isTyping ? scopedFieldOf(blockId, hasDraft) : null,
   }
 }

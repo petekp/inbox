@@ -11,7 +11,8 @@ import { demoSession } from '../../core/view/demo'
 import { emptySession } from '../../core/view/session-files'
 import { SETTLED_MS } from '../../core/view/timing'
 import { SessionPage } from '../src/session-page'
-import { activePage, paintPage, toAll } from './agents'
+import { askForPage } from './whole-work'
+import { activePage, paintPage, showEveryOther, toAll } from './agents'
 import { steps } from './counted-mod'
 import { NOW } from './fixtures'
 import { allOf, focusTerminal, openPanel, sessionFiles, setExtraTerminals, typeIn, writtenFiles } from './gpui-stand-in'
@@ -248,7 +249,8 @@ for (const { name, on, idOf } of PAGES) {
         return drawn(panel)
       }
       const before = settled()
-      stopStep(panel, share, drawn(panel).count)
+      const work = () => askForPage(panel.panel.steps)
+      stopStep(panel, share, drawn(panel, work).count, work)
 
       expect(hiddenTexts(settled().root)).toEqual(hiddenTexts(before.root))
     }
@@ -259,6 +261,8 @@ test('an answer pressed while the draw of another session was stopped goes to th
   for (const share of SHARES_DONE) {
     writtenFiles.length = 0
     const panel = await openCounted()
+    panel.paint()
+    showEveryOther(panel)
     panel.paint()
     later(1_000)
     const onScreen = drawn(panel)

@@ -42,6 +42,7 @@ export type ListScreen = Partial<StillInputs> & {
   ownRow?: string | null
   heldOwnRow?: string | null
   collapsedRows?: ReadonlySet<string>
+  passing?: string | null
   optionsShown?: ReadonlySet<string>
   pressErrors?: ReadonlyMap<string, string>
   typing?: string | null
@@ -99,15 +100,23 @@ function alwaysShownRows(
   return new Set([...view.asks.filter(mayBeLost).map(scopedAskId), ...(broughtBack ?? []), ...(typing ? [typing] : [])])
 }
 
+/** Whether the person put off the row the cursor is on, so the next one opens. */
+export const isPassed = ({
+  passing = null,
+  selectedKey,
+  collapsedRows,
+}: Pick<ListScreen, 'passing' | 'selectedKey' | 'collapsedRows'>): boolean =>
+  passing !== null && passing === selectedKey && collapsedRows?.has(passing) === true
+
 /** Whether the cursor can be on `id` among `items`. */
 const hasStop = (items: ReturnType<typeof projectsItems>, id: string | null): boolean =>
   items.some(i => i.stop !== null && i.id === id)
 
 /**
  * The row All opens, or null while the cursor is on one of its lines. The selected row stays open while it is there. Once
- * a press settled it, the next one opens, and after the last one the run goes on from the top, to those the person
- * skipped. It passes over a row they folded or responded to, one that closed elsewhere, and one whose session can't be
- * reached.
+ * a press settled it or the person put it off, the next one opens, and after the last one the run goes on from the top,
+ * to those the person skipped. It passes over a row they folded or responded to, one that closed elsewhere, and one
+ * whose session can't be reached.
  */
 function rowToOpen(view: ScopedView, projects: readonly Project[], o: ListScreen): string | null {
   const { selectedKey, lookup, shownOrder = [], expandedFolds } = o
@@ -116,7 +125,7 @@ function rowToOpen(view: ScopedView, projects: readonly Project[], o: ListScreen
   const rows = projects.flatMap(p => p.goals.flatMap(g => [...g.rows, ...g.more]))
   const at = rows.findIndex(r => r.id === selectedKey)
   const selected = rows[at]
-  if (selected && isOpenRow(selected)) return selected.id
+  if (selected && isOpenRow(selected) && !isPassed(o)) return selected.id
   const stillAsked = new Set(o.view.asks.map(scopedAskId))
   const waits = scopedWaits(
     rows.map(r => r.id),
@@ -129,10 +138,12 @@ function rowToOpen(view: ScopedView, projects: readonly Project[], o: ListScreen
   const before = new Set(shownOrder.slice(0, Math.max(0, lastPlace)).map(place => place.id))
   const index = selected ? at : rows.filter(r => before.has(r.id)).length
 
-  return nextInRun(
+  const next = nextInRun(
     waits.map(w => ({ ...w, isWaiting: open.has(w.id) })),
     index,
   )
+
+  return next ?? (selected && isOpenRow(selected) ? selected.id : null)
 }
 
 /** A line that says nothing for now, at the height it had. */
@@ -184,7 +195,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   const items = projectsItems(projects, expandedFolds)
   const hasNothingLine = scopedNothingText(view, PROJECTS_COPY.clear) !== null && !projects.some(p => p.isOpen)
   const unsentLines = hasNothingLine ? unsentBlocks(live, selectedKey) : []
-  const isShown = isOnLine(unsentLines, selectedKey) || hasStop(items, selectedKey)
+  const isShown = !isPassed(o) && (isOnLine(unsentLines, selectedKey) || hasStop(items, selectedKey))
   const effectiveSelected = isShown ? selectedKey : page.pickedId
   const ui = {
     selectedKey: effectiveSelected,

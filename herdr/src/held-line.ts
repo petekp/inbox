@@ -4,13 +4,13 @@ import { isFailure, isStatusUnderActions } from '../../core/view/feedback'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { heldLineEndsAt, isPressUnderWay, stepHeldLine } from '../../core/view/held-line'
 import type { HeldLine } from '../../core/view/held-line'
-import type { Block, BodyLine, RowBlock, Tone } from './blocks'
+import type { Block, RowBlock, Tone } from './blocks'
 import { agedText } from './press-line'
 import type { Aged } from './press-line'
 import { HOLD_MS, NEXT_FRAME_MS } from './block-glide'
 import { aboveId, aboveLineId } from './heights'
 import { LINE_COMES_MS, hasActions, stepBodies } from './body-lines'
-import type { AddedLines, DroppedLines } from './body-lines'
+import type { AddedLines, DrawnBody, DroppedLines } from './body-lines'
 import type { Sizes } from './heights'
 import type { RowState } from '../../core/view/row-motion'
 
@@ -64,7 +64,7 @@ export type LinesAbove = {
   comes: ReadonlyMap<string, Coming>
   afterTitle: ReadonlyMap<string, LineAbove>
   goes: ReadonlyMap<string, HeldLine<LineAbove>>
-  bodies: ReadonlyMap<string, BodyLine[]>
+  bodies: ReadonlyMap<string, DrawnBody>
   added: ReadonlyMap<string, AddedLines>
   dropped: ReadonlyMap<string, DroppedLines>
 }
@@ -302,7 +302,7 @@ export function holdLinesAbove(
 
     return !isHeldOnly && isComing(line, now) ? comingRow(withHeld, line) : withHeld
   })
-  const withAdded = stepBodies(shown, last, now, isAtOnce)
+  const withAdded = stepBodies(shown, last, now, isAtOnce, isStatusUnder)
   const ends = [...next.values()].flatMap(k =>
     isComing(k?.line, now)
       ? [k.line.cameAt + NEXT_FRAME_MS, k.line.cameAt + LINE_COMES_MS].filter(at => at > now)

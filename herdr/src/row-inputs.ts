@@ -84,6 +84,8 @@ export type RowInputs = TabRows &
     heldOwnRow: string | null
     typing: string | null
     collapsedRows: ReadonlySet<string>
+    /** The row put off last, from which the cursor goes on, or null once the person moved it. */
+    passing: string | null
     /** The rows whose long list of answers shows in full. */
     optionsShown: ReadonlySet<string>
     expandedFolds: ReadonlySet<string>
@@ -217,6 +219,7 @@ const INPUTS: Rules<RowInputs> = {
   heldOwnRow: replaced,
   typing: replaced,
   collapsedRows: setOf,
+  passing: replaced,
   optionsShown: setOf,
   expandedFolds: setOf,
   shownOrder: items,

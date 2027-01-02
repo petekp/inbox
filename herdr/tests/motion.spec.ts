@@ -12,6 +12,7 @@ import { NO_TRACKS } from '../src/tracks'
 import { heldTabs } from '../src/held-form'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { demoSession } from '../../core/view/demo'
+import { showEveryOther } from './agents'
 import { AGENT, NOW, demoScreen, dismissedPr, dismissedSession, uiOn } from './fixtures'
 import { allOf, openPanel } from './gpui-stand-in'
 
@@ -334,6 +335,7 @@ async function nextPanelWait(isPressed: boolean) {
     panel.measure(() => ({ width: 300, height: 40 }))
     const blocks = () => [...panel.panel.drawn.tracks.rows.values()].map(r => r.block)
     const rowId = openRow(blocks())!
+    showEveryOther(panel)
     const row = allOf(panel.paint()).find(n => n.id === `row ${rowId}`)
     tick()
     if (isPressed) panel.click(allOf(row!).find(n => n.label === 'Dismiss')!)

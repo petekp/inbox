@@ -12,7 +12,7 @@ import type { Block } from '../src/blocks'
 import { HERDR_LOOK, applyEvents, lookUiOf } from '../src/controller'
 import { tabBlocks } from '../src/draw'
 import { rowWaits } from '../src/tab-rows'
-import { paintPage, paintUntil, paintUpdate, waitForLock } from './agents'
+import { paintPage, paintUntil, paintUpdate, showEveryOther, showOthers, waitForLock } from './agents'
 import { AGENT, NOW, demoEnvelopeText, demoScreen, withDismissedAsk } from './fixtures'
 import {
   allOf,
@@ -42,11 +42,15 @@ const nodeOf = (panel: Panel, id: string) =>
     allOf(paintPage(panel)).find(n => n.id === id),
     id,
   )
-const buttonOf = (panel: Panel, rowId: string, label: string) =>
-  found(
-    allOf(nodeOf(panel, `row ${rowId}`)).find(n => n.label === label),
+const buttonOf = (panel: Panel, rowId: string, label: string) => {
+  const row = () => nodeOf(panel, `row ${rowId}`)
+  showOthers(panel, row, label)
+
+  return found(
+    allOf(row()).find(n => n.label === label),
     `${label} on ${rowId}`,
   )
+}
 const useList = (panel: Panel, by: 'pointer' | 'wheel') =>
   found(nodeOf(panel, 'inbox-list')[by], `the list's ${by} handler`)({}, panel.cx as never)
 const selectedIn = (blocks: Block[]) => blocks.find(b => b.kind === 'row' && b.isSelected)?.id ?? null
@@ -70,6 +74,9 @@ async function opened() {
 test('a press on a row the agent closed since the last draw moves on as any press does, and the next key presses no row it has not drawn', async () => {
   const selectedAfter = async (isClosed: boolean) => {
     const panel = await opened()
+    showEveryOther(panel)
+    panel.paint()
+    later(SETTLED_MS)
     const root = panel.paint()
     if (isClosed) await panel.publish(closedByAgent(demo(), 'd11', clock))
     panel.press('b', root)

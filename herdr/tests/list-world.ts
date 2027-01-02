@@ -8,6 +8,8 @@ import type { ShownTab } from '../../core/view/tabs'
 import { emptySession } from '../../core/view/session-files'
 import type { Session } from '../../types'
 import type { Button } from '../src/blocks'
+import { reasonsId } from '../src/control-lines'
+import { isNamed } from './agents'
 import type { HerdrTerminalRecord } from '../src/herdr-provider'
 import type { PaneContext } from '../src/paint-context'
 import { placesOn } from '../src/place'
@@ -148,8 +150,9 @@ export async function world(isGroup: boolean) {
   const fresh = () => rowsFor(null, inputs(), at.now)
   const buttonOn = (rowId: string, label: string): Button => {
     list.selectRow(rowId, cx)
+    for (const shown of [rowId, reasonsId(rowId)]) list.optionsShown.add(shown)
     const block = draw().blocks.find(b => b.id === rowId)
-    const button = block?.kind === 'row' ? block.buttons.find(b => b.label === label) : undefined
+    const button = block?.kind === 'row' ? block.buttons.find(b => isNamed(b.label, label)) : undefined
     if (!button) throw new Error(`expected ${label} on ${rowId}`)
     return button
   }

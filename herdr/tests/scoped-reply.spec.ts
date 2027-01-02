@@ -394,8 +394,11 @@ test('Ask rows of other sessions on a coordinator’s page open and close in pla
   list.selectRow(q1, cx)
   const open = draw(now)
   const openQ1 = rowOf(open, q1)
-  expect(openQ1.buttons.map(b => b.hotkey)).toEqual(['a', 'b', 'c', 't', 'e', 'x'])
+  expect(openQ1.buttons.map(b => b.hotkey)).toEqual(['a', 'v', 'q', null, null, 't', 'e', 'x'])
   expect(openQ1.body.length).toBeGreaterThan(0)
+  expect(press('c')).toBe(false)
+  expect(press('v')).toBe(true)
+  expect(rowOf(draw(now), q1).buttons.map(b => b.hotkey)).toEqual(['a', 'v', 'b', 'c', 't', 'e', 'x', 'q'])
 
   expect(press('c')).toBe(true)
   expect(await lastPress()).toEqual({ action: 'answer', id: 'q1', option: 'Split' })
@@ -404,7 +407,7 @@ test('Ask rows of other sessions on a coordinator’s page open and close in pla
       .blocks.filter(b => b.kind === 'row')
       .map(b => b.id),
   ).toEqual([q1, q2, q3])
-  expect(rowOf(draw(now), q1)).toMatchObject({ settled: { label: '↳ Sending: Split' }, isSelectable: false })
+  expect(rowOf(draw(now), q1)).toMatchObject({ settled: { label: 'Sending: Split' }, isSelectable: false })
   expect(list.selectedKey).toBe(q2)
   expect(press('z')).toBe(true)
   expect(rowOf(draw(now), q2)).toMatchObject({ isCollapsed: true, buttons: [] })
@@ -416,6 +419,8 @@ test('Ask rows of other sessions on a coordinator’s page open and close in pla
   list.selectRow(q3, cx)
   expect(rowOf(draw(now), q3).buttons.map(b => [b.label, b.hotkey])).toEqual([
     ['Done', 'd'],
+    ['Something else', 'v'],
+    ['Later', 'q'],
     ['Reply', 't'],
     ['Explain', 'e'],
     ['Dismiss', 'x'],

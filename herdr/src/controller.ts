@@ -69,7 +69,8 @@ export const lookUiOf = (ui: UiState, view: SessionView | null): LookUi => ({
 })
 
 function changeEvents(c: ViewChange, by: InputKind): UiEvent[] {
-  if ('showOptions' in c) return [{ type: 'show-options', id: c.showOptions }]
+  if ('showOptions' in c) return c.showOptions.map(o => ({ type: 'show-options', ...o }))
+  if ('putOff' in c) return [{ type: 'put-off', id: c.putOff, by }]
   if ('toggleFold' in c) return [{ type: 'status-fold', id: c.toggleFold, isOpen: null }]
 
   return [{ type: 'show-row', ...c.showRow, by }]

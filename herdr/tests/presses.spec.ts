@@ -12,6 +12,7 @@ import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import type { ListInput } from '../../core/view/timing'
 import { button } from '../src/blocks'
 import type { Block, RowBlock } from '../src/blocks'
+import { reasonsId } from '../src/control-lines'
 import { tabBlocks } from '../src/draw'
 import { keyMove } from '../src/keys'
 import { HERDR_LOOK, applyEvents } from '../src/controller'
@@ -48,12 +49,12 @@ test('a press file the look writes reads as a press in the hosts’ format, with
 test('only the pressed button draws out, and its row reads Sending… or the look’s own result, in the error color or with its ✓ in the tint of a done result', () => {
   const screen = demoScreen()
   const row = screen.view.needsYou.questions.find(r => r.state.is === 'open')!
-  const blocks = tabBlocks(screen, uiOn('needsYou', { selected: row.id }))
+  const blocks = tabBlocks(screen, uiOn('needsYou', { selected: row.id, optionsShown: [row.id, reasonsId(row.id)] }))
   const drawn = rowsOf(blocks).find(b => b.id === row.id)!
   const presses = drawn.buttons.filter(b => b.does.is === 'press')
   expect(presses.length).toBeGreaterThan(1)
   const after = rowsOf(drawOuts(blocks, [outOn(row.id, { action: 'explain' })], {})).find(b => b.id === row.id)!
-  expect(after.buttons.filter(b => b.isOut).map(b => b.label)).toEqual(['Explain'])
+  expect(after.buttons.filter(b => b.isOut).map(b => b.does.is === 'press' && b.does.press.action)).toEqual(['explain'])
   expect(after.feedback?.text).toBe(SENDING)
   const open = [{ kind: 'open' as const, target: '/a/plan.md', name: 'plan.md' }]
   const failed = { ...pendingResult(open, NOW), state: 'failed' as const }
@@ -253,9 +254,9 @@ test('a settled answer whose Cancel ended keeps its words for as long as its mes
     drawn(queued, NOW),
     drawn(queued, NOW + 60_000),
   ]).toEqual([
-    ['↳ Sending: Pinch', []],
-    ['↳ Queued: Pinch', []],
-    ['↳ Queued: Pinch', []],
+    ['Sending: Pinch', []],
+    ['Queued: Pinch', []],
+    ['Queued: Pinch', []],
   ])
 })
 

@@ -6,34 +6,33 @@ import { DOT, ROW_COPY } from '../../core/view/rows'
 import {
   ownRowOf,
   prAskPage,
-  scopedAnswerTree,
   scopedAskButtons,
   scopedAskId,
   scopedAskMark,
-  scopedConnector,
+  scopedAskOptions,
 } from '../../core/view/scoped-plan'
 import type { ScopedAskRow } from '../../core/view/scoped-view'
 import { holdsUp } from '../../core/view/scoped-cards'
 import { askLines, rowFrom } from '../../core/view/scoped-from'
 import type { ScopedGroup } from '../../core/view/scoped-groups'
 import { stopResumeLine } from '../../core/view/scoped-resume'
-import { answerLines, resultsLine, sideBySideOf } from './answer-lines'
 import type { BodyLine, Field, RowBlock } from './blocks'
 import { button, commandLine } from './blocks'
-import { answerButtonId, fromLines, plannedButtons, rowPreconditions } from './draw-scoped-buttons'
+import { controlLines, reasonsOf } from './control-lines'
+import { fromLines, plannedButtons, rowPreconditions } from './draw-scoped-buttons'
 import type { ScopedActionTarget } from './draw-scoped'
 import { besideUnsent, resultLine, type RowLine } from './out'
 import type { RowSession } from './row-inputs'
 import { overPublished, rowStatus } from './row-status'
 import type { LocalResult } from '../../types'
 
-/** What the scoped look keeps about its rows: the selected one, those collapsed, those with every answer shown, the open field, drafts, failed presses and what its presses opened. */
+/** What the scoped look keeps about its rows: the selected one, those collapsed, the folds its buttons opened, the open field, drafts, failed presses and what its presses opened. */
 export type ScopedRowUi = {
   selectedKey: string | null
   /** The session on the terminal the look follows, whose rows on All offer no way to its terminal. */
   followedKey?: SessionKey | null
   collapsedRows: ReadonlySet<string>
-  /** The rows whose long list of answers shows in full. */
+  /** What the person unfolded in open rows, by the ids of `OptionsShown`. */
   optionsShown: ReadonlySet<string>
   typing: string | null
   drafts?: ReadonlyMap<string, string>
@@ -103,7 +102,7 @@ function stopLineOf(row: ScopedAskRow): RowBlock['feedback'] {
 
 /**
  * An ask's row as the Asks tab and All draw it: selecting it opens the session it came from, on the line under its
- * title, its command, its context, its answers, each with its note, and its buttons, and pressing it again collapses it.
+ * title, its command, its context and its buttons (`controlLines`), and pressing it again collapses it.
  * `context` is that session's goal. A row on All has `card`: `source` is the line under its title, open or closed.
  * `isOwn` leaves out the session of a row under its own goal, and `isNamedAbove` says that the page gives its name there.
  * A pull request's row has what it needs as its `source`. A project's question on an empty tab has `openLead`, which that
@@ -131,13 +130,9 @@ export function askRowBlock(
   const isOpen = isSelected && !isCollapsed
   const isTyping = isOpen && ui.typing === blockId
   const hasGoThere = entry?.terminal != null && holdsUp(row)
-  const isAllShown = ui.optionsShown.has(blockId)
   const own = isOpen ? ownRowOf(entry?.pressed?.view ?? entry?.view, row.ask.id) : null
   const named = own?.item ? (ui.namedBy?.(row.sessionKey, own.item) ?? null) : null
   const local = ui.localResults.get(blockId)
-  const connector = isOpen ? scopedConnector(row, isAllShown) : null
-  const answerTree = scopedAnswerTree(row, isAllShown)
-  const answers = (answerTree?.notes ?? []).map((note, n) => ({ buttonId: answerButtonId(row.key, n), note }))
   const { pr } = row.ask
   const { title, under, isNamedByTitle } = askLines(row, o.openLead !== undefined || card?.isNamedAbove)
   const source = (pr ? under : [under, card?.source].filter(Boolean).join(DOT)) || null
@@ -146,8 +141,9 @@ export function askRowBlock(
   const from = isOpen && !card?.isOwn ? rowFrom(row, { group: o.group, isNamedByTitle }) : null
   const contextLine = (text: string | null): BodyLine[] => (text ? [{ part: 'context', text, tone: 'muted' }] : [])
   const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0
-  const buttons = isOpen
-    ? plannedButtons(scopedWithGoThere(scopedAskButtons(row, hasGoThere, isAllShown, own, true), named), {
+  const options = scopedAskOptions(row)
+  const planned = isOpen
+    ? plannedButtons(scopedWithGoThere(scopedAskButtons(row, hasGoThere, own, true), named), {
         rowKey: row.key,
         blockId,
         rowId: row.ask.id,
@@ -158,21 +154,27 @@ export function askRowBlock(
         actions: o.actions,
         own,
         local,
-        connector,
+        options,
         openUrl: prAskPage(row.ask),
         ...(pr ? { prAsk: pr } : {}),
-      }).filter(b => !isTyping || b.isOption)
+      })
     : []
-  const reasonLines: BodyLine[] =
-    row.ask.recReason && !answerTree ? [{ part: 'note', text: `Recommended: ${row.ask.recReason}`, tone: 'muted' }] : []
+  const isPointsAlone = options.length === 0 && planned.some(b => b.does.is === 'points')
+  const controls = controlLines(planned, {
+    id: blockId,
+    kind: (row.ask.kind === 'question' && !isPointsAlone) || row.ask.kind === 'task' ? row.ask.kind : 'plain',
+    isTyping,
+    isShown: id => ui.optionsShown.has(id),
+    reasons: reasonsOf(row.ask, options),
+    canPutOff: isOpen,
+  })
   const body: BodyLine[] = isOpen
     ? [
         ...(from && !isSourceFirst ? fromLines(from, lead) : []),
         ...(row.ask.command ? [commandLine(row.ask.command)] : []),
         ...contextLine(o.context),
         ...contextLine(pr ? null : row.ask.context),
-        ...(connector === 'results' ? [] : reasonLines),
-        ...(connector === 'results' ? [resultsLine(buttons), ...reasonLines] : answerLines(answers)),
+        ...controls.body,
       ]
     : []
 
@@ -193,9 +195,7 @@ export function askRowBlock(
     isSelected,
     ...(isCollapsed ? { isCollapsed: true as const } : {}),
     body,
-    ...(connector ? { connector } : {}),
-    ...(isOpen && answerTree ? sideBySideOf(answers, answerTree.answerRow) : {}),
-    buttons,
+    buttons: controls.buttons,
     field: isTyping ? scopedFieldOf(blockId, hasDraft) : null,
   }
 }

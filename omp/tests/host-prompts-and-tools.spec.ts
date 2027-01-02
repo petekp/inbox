@@ -237,7 +237,7 @@ test("a quiet push counts the repository of the folder it ran in as the session'
 })
 
 test('the guidance names the tools as omp registers them', () => {
-  expect(guidanceText(OMP)).toContain('with record,')
+  expect(guidanceText(OMP)).toContain('with record:')
   expect(guidanceText(OMP)).toContain('Close with close:')
   expect(guidanceText(OMP)).not.toContain('mcp__')
 })

@@ -1,6 +1,6 @@
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { SettledRow } from '../../core/view/scoped-settled'
-import type { RowBlock } from './blocks'
+import { isAnswerLine, type RowBlock } from './blocks'
 import type { ScopedActionTarget } from './draw-scoped'
 import { rowFeedbackOf } from './draw-scoped-ask'
 import { replyHintTo } from './draw-scoped-buttons'
@@ -41,5 +41,8 @@ export function scopedSettledBlock(
   if (block.buttons.some(b => !b.isOut))
     actions.set(undoId, undoTarget(settled, { id: undoId, sessionKey, sessionName: shortName }))
 
-  return { ...block, ...place, opens: sessionKey, feedback: error ?? block.feedback }
+  const { source, ...rest } = place
+  const from = source === undefined || isAnswerLine(block) ? {} : { source }
+
+  return { ...block, ...rest, ...from, opens: sessionKey, feedback: error ?? block.feedback }
 }

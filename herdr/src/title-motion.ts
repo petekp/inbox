@@ -41,6 +41,10 @@ export type TitleMotion = {
 const isAbove = (height: number | undefined, low: number): height is number =>
   height !== undefined && height > low + 0.5
 
+/** How long a title that changes form from `was` to `is` in one draw waits for its box to be nearly as tall as `is`. */
+export const titleGrowsMs = (was: TitleRest | null, is: TitleRest | null): number =>
+  was !== null && is !== null && isAbove(is.height, was.height) ? enterDelayMs(is.height, { x: was.height, v: 0 }) : 0
+
 const boxNow = (g: TitleGlide, now: number): SpringState => springStep(g.box, g.boxTo, now - g.boxAt)
 
 /**

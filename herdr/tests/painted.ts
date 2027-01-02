@@ -30,7 +30,10 @@ export type Painted = {
   flow: 'row' | 'column'
   text: string | null
   style: Partial<
-    Record<Side | 'h' | 'maxH' | 'maxW' | 'minW' | 'shrink' | 'w' | 'gap' | 'line' | 'top' | 'bottom' | 'left', number>
+    Record<
+      Side | 'h' | 'maxH' | 'maxW' | 'minH' | 'minW' | 'shrink' | 'w' | 'gap' | 'line' | 'top' | 'bottom' | 'left',
+      number
+    >
   > & {
     isGrowing?: boolean
     opacity?: number

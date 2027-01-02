@@ -6,6 +6,10 @@ import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { emptySession } from '../../core/view/session-files'
 import { PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
 import type { Finding } from '../../types'
+import { CONTROLS_COPY } from '../../core/view/row-controls'
+import { isOpenRow } from '../src/blocks'
+import { reasonsId } from '../src/control-lines'
+import type { ScopedList } from '../src/scoped-list'
 import { NOW, demoEnvelopeText } from './fixtures'
 import {
   allOf,
@@ -190,14 +194,35 @@ function showOnAll(panel: Panel, row: string) {
   }
 }
 
+export function showEveryOther(panel: Panel) {
+  const rowIds = panel.panel.blocks.flatMap(b => (b.kind === 'row' ? [b.id] : []))
+  const { lists } = panel.panel.scopes as unknown as { lists: ScopedList[] }
+  const isListed = (id: string) => id.startsWith('scoped:')
+  const withReasons = (ids: string[]) => ids.flatMap(id => [id, reasonsId(id)])
+  for (const list of lists) for (const id of withReasons(rowIds.filter(isListed))) list.optionsShown.add(id)
+  const own = withReasons(rowIds.filter(id => !isListed(id)))
+  panel.run(own.map(id => ({ type: 'show-options', id, isShown: true })))
+}
+
+export const isNamed = (shown: string | null | undefined, label: string) =>
+  shown === label || (label === 'Explain' && shown === CONTROLS_COPY.explainMore)
+
+export function showOthers(panel: Panel, row: () => Painted, label: string) {
+  const drawn = allOf(row())
+  const others = drawn.find(n => n.label === CONTROLS_COPY.more)
+  if (others && !drawn.some(n => isNamed(n.label, label))) panel.click(others)
+}
+
 export function buttonOf(panel: Panel, row: string, label: string): Painted {
   if (panel.panel.pages.top.is === 'all') showOnAll(panel, row)
   else if (!isDrawn(panel, row)) toTab(panel, 'needsYou')
   const target = found(paintPage(panel), row)
-  if (!allOf(target).some(n => n.label === label)) panel.click(target)
+  const isOpen = panel.panel.blocks.some(b => `row ${b.id}` === row && b.kind === 'row' && isOpenRow(b))
+  if (!isOpen && !allOf(target).some(n => n.label === label)) panel.click(target)
   later(PRESS_GUARD_MS + 1)
   waitForLock(panel, later)
-  const button = allOf(found(paintPage(panel), row)).find(n => n.label === label)
+  showOthers(panel, () => found(paintPage(panel), row), label)
+  const button = allOf(found(paintPage(panel), row)).find(n => isNamed(n.label, label))
   if (button === undefined) throw new Error(`${label} is not drawn on ${row}`)
   return button
 }

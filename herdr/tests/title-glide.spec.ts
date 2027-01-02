@@ -299,7 +299,7 @@ test('a collapsed row shows a title of one or two lines whole and cuts a longer 
   ])
 })
 
-test("a row fades its title's lines past its cut as it settles from its whole title and as Undo brings it back open, and a row that settles closed keeps its title's lines, without a jump or a cut", () => {
+test("a row fades its title's lines past its cut as it settles from its whole title to its answer's one line and as Undo brings it back open, without a jump or a cut", () => {
   const { NOW, demoScreen, uiOn, withDismissedAsk } = fixtures
   const movingRows = (...page: Parameters<typeof tabBlocks>) =>
     withLongTitle(tabBlocks(...page)).filter(b => b.kind === 'row' && (b.id === 'd11' || b.id === 'd12'))
@@ -315,7 +315,7 @@ test("a row fades its title's lines past its cut as it settles from its whole ti
         [0, collapsed],
         [0, dismissed],
       ],
-      2,
+      1,
       noMove,
     ],
     [
@@ -333,7 +333,7 @@ test("a row fades its title's lines past its cut as it settles from its whole ti
         [0, openBefore],
         [0, dismissed, 'input'],
       ],
-      2,
+      1,
       [1, 0],
     ],
     [
